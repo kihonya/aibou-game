@@ -118,15 +118,42 @@ check('時代1の命名場面に kind=nickname が付いている', !!naming && 
 check('e1_07_04 に hideEffects が付いている', scenes['e1_07_04'].hideEffects === true);
 check('hideEffects は e1_07_04 だけ', scenario.scenes.filter((s) => s.hideEffects).length === 1);
 
-/* 7c. 時代1の計算機の ai 文はタイプライター風の記録文体（片仮名電文調）に徹する */
+/* 7c. 時代1の計算機は「しゃべらない」：出力は印字された紙としてのみ出す（2026-12-06 文章の作法） */
+const allLines = [];
+scenario.scenes.forEach((s) => s.lines.forEach((l) => allLines.push(l)));
+check('話者「計算機」のセリフ行が存在しない', allLines.every((l) => l.who !== '計算機'));
+const printLines = allLines.filter((l) => l.who === '計算機の印字');
+check('計算機の出力は全て「計算機の印字」として出る', printLines.length >= 8);
+check('印字の本文は片仮名の電文調（ひらがな・英字の人格的発話がない）',
+  printLines.every((l) => {
+    const t = l.text || ((l.ai || {}).rich + (l.ai || {}).poor);
+    return !/[ぁ-んa-zA-Z]/.test(t);
+  }));
 const aiLines = [];
-scenario.scenes.forEach((s) => s.lines.forEach((l) => { if (l.ai) aiLines.push(l.ai); }));
+scenario.scenes.forEach((s) => s.lines.forEach((l) => { if (l.ai) aiLines.push(l); }));
 check('ai バリアント行が5場面分ある', aiLines.length === 5);
-check('ai 文は全て電文調で始まる', aiLines.every((a) => /^(ホウコク|ケイサン)/.test(a.rich) && /^(ホウコク|ケイサン)/.test(a.poor)));
+check('ai 行の話者は全て「計算機の印字」', aiLines.every((l) => l.who === '計算機の印字'));
+check('ai 文は全て電文調で始まる', aiLines.every((l) => /^(ホウコク|ケイサン)/.test(l.ai.rich) && /^(ホウコク|ケイサン)/.test(l.ai.poor)));
 check('ai 文に感情・冗談の表現が混ざっていない',
-  aiLines.every((a) => !/(素晴らしい|嬉しい|ウレシイ|気持ち|任せてください|冴えています)/.test(a.rich + a.poor)));
+  aiLines.every((l) => !/(素晴らしい|嬉しい|ウレシイ|気持ち|任せてください|冴えています)/.test(l.ai.rich + l.ai.poor)));
 
-/* 8. 字数：各話 700〜1,300字（ai 行は rich/poor 両方を数える） */
+/* 7d. 文章の作法：語りの主体は相棒人間（細谷）の手記。「記録」は骨格のみで主体にしない */
+const whoCount = {};
+allLines.forEach((l) => { whoCount[l.who] = (whoCount[l.who] || 0) + 1; });
+const topWho = Object.keys(whoCount).sort((a, b) => whoCount[b] - whoCount[a])[0];
+check('最も多い話者は手記の筆者（細谷）', topWho === '細谷');
+check('「記録」の行は全体の3割未満（主体ではない）', (whoCount['記録'] || 0) < allLines.length * 0.3);
+check('掛け合いの相手（澄子・大槻課長）の行がある', (whoCount['澄子'] || 0) >= 5 && (whoCount['大槻課長'] || 0) >= 5);
+
+/* 7e. 史実の骨格チェック（修正済みの事実を守る） */
+const fullText = allLines.map((l) => l.text || '').join('\n');
+check('第9話の着陸は「人が初めて立った」表現', fullText.includes('人類が初めて、別の天体の地面に立った'));
+check('誤った「機械を着けた」表現が残っていない', !fullText.includes('機械を着けた'));
+check('ライカは帰ってこなかったことに触れている', fullText.includes('ライカは、帰ってこなかった'));
+check('アポロ8号の後に9号・10号の試験が残る記述がある', fullText.includes('着陸船の試験飛行が2度'));
+check('計画名の由来に触れる誤読表現がない', !fullText.includes('計画の名前になった'));
+
+/* 8. 字数：各話 1,000〜1,300字（ai 行は rich/poor 両方を数える。2026-12-06 作法で厚めに） */
 const counts = {};
 scenario.scenes.forEach((s) => {
   let c = 0;
@@ -134,7 +161,7 @@ scenario.scenes.forEach((s) => {
   counts[epOf(s.id)] = (counts[epOf(s.id)] || 0) + c;
 });
 epKeys.forEach((k) => console.log('  第' + k + '話: ' + counts[k] + '字'));
-check('各話の字数が700〜1,300字の範囲', epKeys.every((k) => counts[k] >= 700 && counts[k] <= 1300));
+check('各話の字数が1,000〜1,300字の範囲', epKeys.every((k) => counts[k] >= 1000 && counts[k] <= 1300));
 
 /* 9. セーブ：版2チェック・初期値補完・移行コード往復 */
 check('エンジンのセーブ版は2', E.SAVE_VERSION === 2);
