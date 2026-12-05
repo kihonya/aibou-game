@@ -5,8 +5,8 @@
 (function (global) {
   'use strict';
 
-  var SAVE_VERSION = 1;          // セーブ形式の版番号
-  var EXPORT_PREFIX = 'AIBOU1:'; // セーブ移行コードの接頭辞
+  var SAVE_VERSION = 2;          // セーブ形式の版番号（版1＝試作は引き継がない。下の migrateSave を参照）
+  var EXPORT_PREFIX = 'AIBOU1:'; // セーブ移行コードの接頭辞（形式の識別子。版の判定は中身の version で行う）
   var FUNDS_LOW = 15;            // これ未満でAIがトークン不足（省エネ文体）になる
 
   function defaultParams() {
@@ -22,7 +22,7 @@
       checkpoint: startSceneId,
       params: defaultParams(),
       flags: {},
-      names: [],     // {era, name, by, reunion}
+      names: [],     // {era, name, by, kind, reunion}  kind: 'nickname'（愛称）／'name'（正式な命名）
       partners: [],  // {era, role}
       updatedAt: null
     };
@@ -57,10 +57,13 @@
     return line.text || '';
   }
 
-  /* 表記ゆれを寄せる：空白除去＋ひらがな→カタカナ＋半角カナ→全角カナ相当（簡易） */
+  /* 表記ゆれを寄せる：NFKC（半角カナ→全角・全角英字→半角）＋英字小文字化＋空白除去＋ひらがな→カタカナ */
   function normalizeName(name) {
     if (typeof name !== 'string') return '';
-    var s = name.replace(/[\s　]/g, '');
+    var s = name;
+    if (s.normalize) s = s.normalize('NFKC');
+    s = s.toLowerCase();
+    s = s.replace(/[\s　]/g, '');
     s = s.replace(/[ぁ-ん]/g, function (c) {
       return String.fromCharCode(c.charCodeAt(0) + 0x60);
     });
@@ -77,9 +80,9 @@
     return null;
   }
 
-  function addName(state, era, name, by) {
+  function addName(state, era, name, by, kind) {
     var past = checkReunion(state.names, name);
-    var rec = { era: era, name: name, by: by, reunion: !!past };
+    var rec = { era: era, name: name, by: by, kind: kind || 'name', reunion: !!past };
     state.names.push(rec);
     return rec;
   }
@@ -95,7 +98,10 @@
 
   /* セーブの検証と移行。
    * - 版が新しすぎる場合は {ok:false} （混在起動を防ぐ）
+   * - 版1（試作）のセーブは引き継がない。{ok:false, legacy:true} を返し、
+   *   呼び出し側が元のセーブを予備枠へ退避してから初期状態で始める。
    * - 欠けた項目は初期値で埋める。既存の現在値は再計算しない。
+   * - names／partners の要素は型を検査してから取り込む（移行コード経由の混入対策）。
    */
   function migrateSave(raw) {
     if (!raw || typeof raw !== 'object') {
@@ -107,7 +113,10 @@
     if (raw.version > SAVE_VERSION) {
       return { ok: false, error: 'セーブデータの版が新しすぎます（version=' + raw.version + '）' };
     }
-    var base = createState(typeof raw.sceneId === 'string' ? raw.sceneId : 'e1_s01');
+    if (raw.version < SAVE_VERSION) {
+      return { ok: false, legacy: true, error: '旧版（version=' + raw.version + '）のセーブは引き継げません' };
+    }
+    var base = createState(typeof raw.sceneId === 'string' ? raw.sceneId : 'e1_01_01');
     var out = {
       version: SAVE_VERSION,
       era: typeof raw.era === 'number' ? raw.era : base.era,
@@ -119,12 +128,38 @@
         funds: numOr(raw.params && raw.params.funds, base.params.funds),
         resources: numOr(raw.params && raw.params.resources, base.params.resources)
       },
-      flags: (raw.flags && typeof raw.flags === 'object') ? raw.flags : {},
-      names: Array.isArray(raw.names) ? raw.names : [],
-      partners: Array.isArray(raw.partners) ? raw.partners : [],
+      flags: (raw.flags && typeof raw.flags === 'object' && !Array.isArray(raw.flags)) ? raw.flags : {},
+      names: sanitizeNames(raw.names),
+      partners: sanitizePartners(raw.partners),
       updatedAt: raw.updatedAt || null
     };
-    return { ok: true, state: out, migrated: raw.version !== SAVE_VERSION };
+    return { ok: true, state: out, migrated: false };
+  }
+
+  function sanitizeNames(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    list.forEach(function (n) {
+      if (!n || typeof n !== 'object' || typeof n.name !== 'string') return;
+      out.push({
+        era: numOr(n.era, 1),
+        name: n.name,
+        by: typeof n.by === 'string' ? n.by : '',
+        kind: n.kind === 'nickname' ? 'nickname' : 'name',
+        reunion: !!n.reunion
+      });
+    });
+    return out;
+  }
+
+  function sanitizePartners(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    list.forEach(function (p) {
+      if (!p || typeof p !== 'object' || typeof p.role !== 'string') return;
+      out.push({ era: numOr(p.era, 1), role: p.role });
+    });
+    return out;
   }
 
   function numOr(v, dflt) {

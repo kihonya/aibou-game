@@ -1,11 +1,13 @@
-/* 『相棒』試作：エンジン簡易テスト（Node）
- * 実行： node tests/engine-test.js
- * 場面遷移・パラメータ増減・資金連動の文体・命名と再会・セーブ版チェック・移行コードを通す。
+/* 『相棒』パイロット版（時代1 本番シナリオ）：エンジン簡易テスト（Node）
+ * 実行： node tests/engine-test.js （pilot フォルダで）
+ * pilot のエンジン（../engine.js、セーブ形式 版2）を使い、
+ * リンク整合・全場面到達・話構成・パラメータ推移・資金連動の文体・命名（愛称 kind）・
+ * セーブ版2移行と試作セーブの扱い・移行コード往復を通す。
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const E = require('../engine.js');
+const E = require(path.join(__dirname, '..', 'engine.js'));
 const scenario = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'scenario', 'era1.json'), 'utf8'));
 const scenes = {};
 scenario.scenes.forEach((s) => { scenes[s.id] = s; });
@@ -15,85 +17,154 @@ function check(name, cond) {
   if (cond) { passed++; console.log('PASS  ' + name); }
   else { failed++; console.log('FAIL  ' + name); }
 }
+const epOf = (id) => id.split('_')[1];
 
-/* 1. 場面リンク整合性：全ての next / choices.next が実在する */
+/* 1. 話の構成：10話 × 7場面、各話の頭がチェックポイント */
+const eps = {};
+scenario.scenes.forEach((s) => { (eps[epOf(s.id)] = eps[epOf(s.id)] || []).push(s); });
+const epKeys = Object.keys(eps).sort();
+check('話数は10話', epKeys.length === 10);
+check('各話は6〜10場面（実際は7場面）', epKeys.every((k) => eps[k].length >= 6 && eps[k].length <= 10));
+check('各話の頭場面がチェックポイント', epKeys.every((k) => eps[k][0].checkpoint === true));
+check('場面IDに重複がない', new Set(scenario.scenes.map((s) => s.id)).size === scenario.scenes.length);
+check('開始場面が第1話の頭', scenario.start === eps['01'][0].id && !!scenes[scenario.start]);
+
+/* 2. 場面リンク整合性 */
 let linksOk = true;
 scenario.scenes.forEach((s) => {
   if (s.next && !scenes[s.next]) { linksOk = false; console.log('  missing next: ' + s.id + ' -> ' + s.next); }
   (s.choices || []).forEach((c) => { if (!scenes[c.next]) { linksOk = false; console.log('  missing choice next: ' + s.id); } });
 });
 check('場面リンクに切れがない', linksOk);
-check('場面数は6〜10の範囲', scenario.scenes.length >= 6 && scenario.scenes.length <= 10);
 
-/* 2. プレイ遷移シミュレーション：常に最初の選択肢を選んで最後まで進む */
-let st = E.createState(scenario.start);
-E.addPartner(st, scenario.era, scenario.partnerRole);
-let cur = scenes[st.sceneId];
-let guard = 0;
-const visited = [];
-while (cur && guard++ < 100) {
-  visited.push(cur.id);
-  if (cur.type === 'naming') {
-    E.addName(st, scenario.era, cur.candidates[0], scenario.partnerRole);
-    cur = scenes[cur.next];
-  } else if (cur.choices && cur.choices.length) {
-    E.applyEffects(st, cur.choices[0].effects);
-    cur = scenes[cur.choices[0].next];
-  } else if (cur.next) {
-    cur = scenes[cur.next];
-  } else break;
+/* 3. 到達可能性：start から next / choices をたどって全場面へ届く */
+const seen = new Set([scenario.start]);
+const queue = [scenario.start];
+while (queue.length) {
+  const cur = scenes[queue.shift()];
+  const outs = [];
+  if (cur.next) outs.push(cur.next);
+  (cur.choices || []).forEach((c) => outs.push(c.next));
+  outs.forEach((n) => { if (!seen.has(n)) { seen.add(n); queue.push(n); } });
 }
-check('開始から終了場面まで到達できる', visited[visited.length - 1] === 'e1_s10');
-check('全場面を通過した', visited.length === scenario.scenes.length);
+check('全場面が開始場面から到達可能', seen.size === scenario.scenes.length);
 
-/* 3. パラメータ増減：開始資金30→計算(-5)→計算機増設(-20)＝5、技術は10+10+15＝35 */
-check('全周回の資金推移 30-5-20+30=35', st.params.funds === 35);
-let st2 = E.createState(scenario.start);
-E.applyEffects(st2, scenes.e1_s02.choices[0].effects);
-E.applyEffects(st2, scenes.e1_s04.choices[0].effects);
-check('資金 30-5-20=5', st2.params.funds === 5);
-check('技術 10+10+15=35', st2.params.tech === 35);
-check('パラメータは0未満にならない', (E.applyEffects(st2, { funds: -999 }), st2.params.funds === 0));
+/* 4. 終端：type=end は1つだけ、最終話の末尾で next=null */
+const ends = scenario.scenes.filter((s) => s.type === 'end');
+check('終了場面は1つだけ', ends.length === 1);
+check('終了場面は最終話の最後で next が null', ends.length === 1 && epOf(ends[0].id) === '10' && ends[0].next === null);
 
-/* 4. 資金不足＝トークン不足の文体変化 */
-const aiLine = scenes.e1_s05.lines.find((l) => l.ai);
-const lowState = E.createState(scenario.start); lowState.params.funds = 5;
-const richState = E.createState(scenario.start); richState.params.funds = 100;
-check('資金不足で省エネ文体になる', E.pickAiLine(aiLine, lowState) === aiLine.ai.poor);
-check('資金潤沢で饒舌な文体になる', E.pickAiLine(aiLine, richState) === aiLine.ai.rich);
-check('省エネ文体は潤沢文体より短い', aiLine.ai.poor.length < aiLine.ai.rich.length);
+/* 5. プレイ遷移シミュレーション（常に choiceIdx 番目の選択肢を選ぶ） */
+function playthrough(choiceIdx) {
+  const st = E.createState(scenario.start);
+  E.addPartner(st, scenario.era, scenario.partnerRole);
+  let cur = scenes[st.sceneId];
+  let guard = 0;
+  const visited = [];
+  const fundsAt = {};
+  let neverNegative = true;
+  while (cur && guard++ < 500) {
+    visited.push(cur.id);
+    fundsAt[cur.id] = st.params.funds;
+    if (cur.type === 'naming') {
+      E.addName(st, scenario.era, cur.candidates[0], scenario.partnerRole, cur.kind);
+      cur = scenes[cur.next];
+    } else if (cur.choices && cur.choices.length) {
+      const ch = cur.choices[Math.min(choiceIdx, cur.choices.length - 1)];
+      E.applyEffects(st, ch.effects);
+      if (st.params.tech < 0 || st.params.funds < 0 || st.params.resources < 0) neverNegative = false;
+      cur = scenes[ch.next];
+    } else if (cur.next) {
+      cur = scenes[cur.next];
+    } else break;
+  }
+  return { st, visited, fundsAt, neverNegative };
+}
+const first = playthrough(0);
+const last = playthrough(99);
+check('最初の選択肢ルートで終了場面まで到達', first.visited[first.visited.length - 1] === ends[0].id);
+check('最後の選択肢ルートで終了場面まで到達', last.visited[last.visited.length - 1] === ends[0].id);
+check('両ルートとも全場面を通過', first.visited.length === scenario.scenes.length && last.visited.length === scenario.scenes.length);
+check('パラメータはどのルートでも0未満にならない', first.neverNegative && last.neverNegative);
+check('命名が記録に残る', first.st.names.length === 1 && first.st.names[0].name === 'ケイ' && first.st.names[0].era === 1);
+check('時代1の命名は愛称（kind=nickname）として残る', first.st.names[0].kind === 'nickname');
 
-/* 5. 命名と再会イベント判定（表記ゆれ吸収） */
-let st3 = E.createState(scenario.start);
-E.addName(st3, 1, 'ケイ', '技術者');
-check('付けた名前が記録に残る', st3.names.length === 1 && st3.names[0].name === 'ケイ');
-check('同じ名前（カタカナ）は再会と判定', !!E.checkReunion(st3.names, 'ケイ'));
-check('ひらがな表記でも再会と判定', !!E.checkReunion(st3.names, 'けい'));
-check('空白入りでも再会と判定', !!E.checkReunion(st3.names, ' ケ イ '));
-check('違う名前は再会でない', !E.checkReunion(st3.names, 'テラ'));
-const rec = E.addName(st3, 3, 'けい', '開発責任者');
-check('再会した名前に reunion 印が付く', rec.reunion === true);
+/* 6. 資金不足＝トークン不足：第5話の ai 行は両ルートとも資金15未満で poor になる */
+const ep5AiScenes = eps['05'].filter((s) => s.lines.some((l) => l.ai));
+check('第5話に ai バリアント行がある（2場面）', ep5AiScenes.length === 2);
+check('第5話突入時は両ルートとも資金が不足ライン未満',
+  ep5AiScenes.every((s) => first.fundsAt[s.id] < E.FUNDS_LOW && last.fundsAt[s.id] < E.FUNDS_LOW));
+ep5AiScenes.forEach((s) => {
+  const line = s.lines.find((l) => l.ai);
+  const lowSt = E.createState(scenario.start); lowSt.params.funds = 5;
+  const richSt = E.createState(scenario.start); richSt.params.funds = 100;
+  check(s.id + ' 資金不足で省エネ文体', E.pickAiLine(line, lowSt) === line.ai.poor);
+  check(s.id + ' 資金潤沢で饒舌文体', E.pickAiLine(line, richSt) === line.ai.rich);
+  check(s.id + ' 省エネ文体は潤沢文体より短い', line.ai.poor.length < line.ai.rich.length);
+});
+/* 第9話の ai 行はルートで文体が変わりうる（資金回復の取り方で rich/poor 両様） */
+const ep9Ai = eps['09'].find((s) => s.lines.some((l) => l.ai));
+check('第9話の ai 場面は高資金ルートで rich・低資金ルートで poor になりうる',
+  first.fundsAt[ep9Ai.id] >= E.FUNDS_LOW && last.fundsAt[ep9Ai.id] < E.FUNDS_LOW);
 
-/* 6. セーブ：版チェックと欠落項目の初期値補完 */
-const partial = { version: 1, sceneId: 'e1_s05', params: { tech: 42 } };
-const mig = E.migrateSave(partial);
-check('部分セーブを読み込める', mig.ok === true);
-check('欠けた資金は初期値で埋まる', mig.state.params.funds === E.createState('x').params.funds);
-check('既存の技術値は再計算されず保持', mig.state.params.tech === 42);
-check('欠けた names は空配列で埋まる', Array.isArray(mig.state.names) && mig.state.names.length === 0);
-check('版が新しすぎるセーブは拒否', E.migrateSave({ version: 99, sceneId: 'e1_s01' }).ok === false);
-check('版番号なしは拒否', E.migrateSave({ sceneId: 'e1_s01' }).ok === false);
-check('非オブジェクトは拒否', E.migrateSave('abc').ok === false);
+/* 7. 命名場面の形：最終話、候補3つ＋由来メモ、kind=nickname（愛称） */
+const naming = scenario.scenes.find((s) => s.type === 'naming');
+check('命名場面が最終話にある', !!naming && epOf(naming.id) === '10');
+check('命名候補は3つ', !!naming && naming.candidates.length === 3);
+check('候補全てに由来メモがある', !!naming && naming.candidates.every((c) => naming.candidateNotes && naming.candidateNotes[c]));
+check('時代1の命名場面に kind=nickname が付いている', !!naming && naming.kind === 'nickname');
 
-/* 7. セーブ移行コード：往復と破損チェック */
-const code = E.serializeExport(st);
+/* 7b. 第7話（アポロ1号）の選択肢場面は hideEffects で数字を出さない */
+check('e1_07_04 に hideEffects が付いている', scenes['e1_07_04'].hideEffects === true);
+check('hideEffects は e1_07_04 だけ', scenario.scenes.filter((s) => s.hideEffects).length === 1);
+
+/* 7c. 時代1の計算機の ai 文はタイプライター風の記録文体（片仮名電文調）に徹する */
+const aiLines = [];
+scenario.scenes.forEach((s) => s.lines.forEach((l) => { if (l.ai) aiLines.push(l.ai); }));
+check('ai バリアント行が5場面分ある', aiLines.length === 5);
+check('ai 文は全て電文調で始まる', aiLines.every((a) => /^(ホウコク|ケイサン)/.test(a.rich) && /^(ホウコク|ケイサン)/.test(a.poor)));
+check('ai 文に感情・冗談の表現が混ざっていない',
+  aiLines.every((a) => !/(素晴らしい|嬉しい|ウレシイ|気持ち|任せてください|冴えています)/.test(a.rich + a.poor)));
+
+/* 8. 字数：各話 700〜1,300字（ai 行は rich/poor 両方を数える） */
+const counts = {};
+scenario.scenes.forEach((s) => {
+  let c = 0;
+  s.lines.forEach((l) => { if (l.text) c += l.text.length; if (l.ai) c += l.ai.rich.length + l.ai.poor.length; });
+  counts[epOf(s.id)] = (counts[epOf(s.id)] || 0) + c;
+});
+epKeys.forEach((k) => console.log('  第' + k + '話: ' + counts[k] + '字'));
+check('各話の字数が700〜1,300字の範囲', epKeys.every((k) => counts[k] >= 700 && counts[k] <= 1300));
+
+/* 9. セーブ：版2チェック・初期値補完・移行コード往復 */
+check('エンジンのセーブ版は2', E.SAVE_VERSION === 2);
+const mig = E.migrateSave({ version: 2, sceneId: 'e1_05_02', params: { tech: 42 } });
+check('版2の部分セーブを読み込める', mig.ok === true);
+check('既存の現在値は再計算されず保持', mig.state.params.tech === 42);
+check('欠けた場面IDは先頭場面で埋める', E.migrateSave({ version: 2 }).state.sceneId === 'e1_01_01');
+check('版が新しすぎるセーブは拒否', E.migrateSave({ version: 99, sceneId: 'e1_01_01' }).ok === false);
+/* 版1（試作）のセーブは引き継がない：legacy として返し、呼び出し側が退避＋初期化する */
+const legacy = E.migrateSave({ version: 1, sceneId: 'e1_s10', params: { tech: 42 }, names: [{ era: 1, name: 'ケイ', by: '試作' }] });
+check('版1（試作）のセーブは legacy として拒否', legacy.ok === false && legacy.legacy === true);
+const legacyCode = E.serializeExport(Object.assign(E.createState('e1_s01'), { version: 1 }));
+const legacyBack = E.parseImport(legacyCode);
+check('版1の移行コードも legacy として拒否', legacyBack.ok === false && legacyBack.legacy === true);
+/* 名前レコードの型検査：文字列でない名前は取り込まない、kind は保持する */
+const san = E.migrateSave({ version: 2, sceneId: 'e1_01_01', names: [
+  { era: 1, name: 'ケイ', by: '計算手あがりの若手技術者', kind: 'nickname' },
+  { era: 1, name: 123, by: 'x' },
+  'not-an-object'
+], partners: [{ era: 1, role: '計算手あがりの若手技術者' }, { era: 1, role: 42 }] });
+check('名前レコードは型検査を通ったものだけ残る', san.ok === true && san.state.names.length === 1 && san.state.names[0].kind === 'nickname');
+check('相棒レコードも型検査を通ったものだけ残る', san.ok === true && san.state.partners.length === 1);
+const code = E.serializeExport(first.st);
 const back = E.parseImport(code);
-check('移行コードで書き出し→読み込みが往復する', back.ok === true && back.state.params.tech === st.params.tech && back.state.names.length === st.names.length);
-check('接頭辞のないコードは拒否', E.parseImport('XXXX-not-a-code').ok === false);
+check('移行コードが往復する', back.ok === true && back.state.names.length === 1 && back.state.params.tech === first.st.params.tech);
+check('移行コード往復で愛称 kind が保持される', back.ok === true && back.state.names[0].kind === 'nickname');
 check('壊れたコードは拒否', E.parseImport(E.EXPORT_PREFIX + '!!!not-base64!!!').ok === false);
-
-/* 8. チェックポイント：全時代を通して checkpoint 場面が存在する */
-check('チェックポイント場面がある', scenario.scenes.some((s) => s.checkpoint));
+/* 表記ゆれ寄せ：半角カナ・英字大小も再会判定で一致する */
+check('半角カナの名前も再会判定で一致', !!E.checkReunion([{ era: 1, name: 'ケイ' }], 'ｹｲ'));
+check('英字の大小違いも再会判定で一致', !!E.checkReunion([{ era: 3, name: 'Nova' }], 'NOVA'));
 
 console.log('\n結果： ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -1,20 +1,23 @@
-/* 『相棒』試作：紙芝居UIとエンジン接続（素のJavaScript、外部依存なし） */
+/* 『相棒』パイロット版：紙芝居UIとエンジン接続（素のJavaScript、外部依存なし） */
 (function () {
   'use strict';
   var E = window.AibouEngine;
-  var SAVE_KEY = 'aibou-save-v1';
+  var SAVE_KEY = 'aibou-save-v2';       // セーブ形式 版2 用の保存キー
+  var LEGACY_KEY = 'aibou-save-v1';     // 版1（試作）の保存キー。引き継がず退避する
   var BACKUP_KEY = 'aibou-save-backup';
 
   var scenario = null;
   var scenes = {};
   var state = null;
   var currentScene = null;
+  var logLines = [];   // 読み返し用：表示した行の履歴（セーブには含めない）
+  var lastLogKey = '';
 
   var el = {};
   ['art', 'who', 'text', 'tap-hint', 'choices', 'naming', 'naming-candidates', 'naming-input',
-   'naming-free-btn', 'stage', 'p-tech', 'p-funds', 'p-resources',
-   'modal-record', 'modal-transfer', 'record-body',
-   'btn-record', 'btn-transfer', 'btn-restart',
+   'naming-free-btn', 'stage', 'p-tech', 'p-funds', 'p-resources', 'position',
+   'modal-record', 'modal-transfer', 'record-body', 'modal-log', 'log-body',
+   'btn-record', 'btn-transfer', 'btn-restart', 'btn-log',
    'btn-export-file', 'btn-export-code', 'export-code',
    'import-code', 'btn-import-code', 'btn-import-file', 'import-file',
    'transfer-msg', 'update-banner'].forEach(function (id) {
@@ -50,16 +53,28 @@
     } catch (e) {}
   }
   function load() {
+    // 版1（試作）のセーブが残っていたら、引き継がず予備枠へ退避して消す（企画書10節）
+    try {
+      var legacy = localStorage.getItem(LEGACY_KEY);
+      if (legacy) {
+        localStorage.setItem(BACKUP_KEY, legacy);
+        localStorage.removeItem(LEGACY_KEY);
+      }
+    } catch (e) {}
     var raw = null;
     try { raw = localStorage.getItem(SAVE_KEY); } catch (e) {}
     if (!raw) return null;
     var parsed;
-    try { parsed = JSON.parse(raw); } catch (e) { return null; }
-    if (parsed && typeof parsed.version === 'number' && parsed.version !== E.SAVE_VERSION) {
-      backupCurrent(); // 版変換の前に元のセーブを予備枠へ退避（企画書10節）
+    try { parsed = JSON.parse(raw); } catch (e) {
+      backupCurrent(); // 破損したセーブは、上書きする前に必ず退避する
+      return null;
     }
     var res = E.migrateSave(parsed);
-    return res.ok ? res.state : null;
+    if (!res.ok) {
+      backupCurrent(); // 変換できないセーブも、上書きする前に必ず退避する
+      return null;
+    }
+    return res.state;
   }
 
   /* ---- 表示 ---- */
@@ -92,6 +107,7 @@
     state.lineIndex = 0;
     if (sc.checkpoint) state.checkpoint = id;
     currentScene = sc;
+    updatePosition(sc);
     el.art.innerHTML = artSVG(sc.art, scenario.title);
     el.choices.style.display = 'none';
     el.naming.style.display = 'none';
@@ -101,12 +117,41 @@
     save();
   }
 
+  /* 現在位置：場面ID（e1_05_02 形式）から話番号を導出して常時表示する */
+  function updatePosition(sc) {
+    var m = /^e(\d+)_(\d+)_/.exec(sc.id);
+    if (m) {
+      el.position.textContent = '時代' + parseInt(m[1], 10) + ' 第' + parseInt(m[2], 10) + '話';
+    } else {
+      el.position.textContent = '';
+    }
+  }
+
   function renderLine() {
     var sc = currentScene;
     var line = sc.lines[state.lineIndex];
     if (!line) { finishScene(); return; }
+    var text = E.pickAiLine(line, state);
     el.who.textContent = line.who || '';
-    el.text.textContent = E.pickAiLine(line, state);
+    el.text.textContent = text;
+    // 読み返し用に履歴へ貯める（同じ行の再表示は重ねない）
+    var key = sc.id + ':' + state.lineIndex;
+    if (key !== lastLogKey) {
+      lastLogKey = key;
+      logLines.push({ who: line.who || '', text: text });
+    }
+  }
+
+  function showLog() {
+    if (!logLines.length) {
+      el['log-body'].innerHTML = '<p>まだ表示した文章がありません。</p>';
+    } else {
+      el['log-body'].innerHTML = logLines.map(function (l) {
+        return '<p>' + (l.who ? '<span class="log-who">' + escapeHtml(l.who) + '</span><br>' : '') +
+          escapeHtml(l.text) + '</p>';
+      }).join('');
+    }
+    el['modal-log'].classList.add('open');
   }
 
   function advance() {
@@ -148,7 +193,7 @@
       b.type = 'button';
       b.className = 'choice';
       var html = (ch.recommend ? '<span class="rec">おすすめ </span>' : '') + escapeHtml(ch.label);
-      var hint = effectHint(ch.effects);
+      var hint = sc.hideEffects ? '' : effectHint(ch.effects); // hideEffects の場面では数字を出さない
       if (hint) html += '<small>' + hint + '</small>';
       b.innerHTML = html;
       b.addEventListener('click', function (ev) {
@@ -183,7 +228,7 @@
     name = (name || '').trim();
     if (!name) { alert('名前を入力してください'); return; }
     var past = E.checkReunion(state.names, name);
-    var rec = E.addName(state, scenario.era, name, scenario.partnerRole);
+    var rec = E.addName(state, scenario.era, name, scenario.partnerRole, sc.kind);
     if (past && !rec.reunion) rec.reunion = true;
     if (past) {
       alert('その名前は、時代' + past.era + 'で呼ばれていた名前です。\n（再会イベント：本編では特別な場面と回想話が開きます）');
@@ -211,9 +256,11 @@
     else {
       html += '<table>';
       state.names.forEach(function (n) {
-        html += '<tr><td>時代' + n.era + '</td><td>「' + escapeHtml(n.name) + '」' +
+        html += '<tr><td>時代' + escapeHtml(String(n.era)) + '</td><td>「' + escapeHtml(n.name) + '」' +
+          (n.kind === 'nickname' ? ' <span style="color:var(--accent)">愛称</span>' : '') +
           (n.reunion ? ' <span style="color:var(--accent)">再会</span>' : '') +
-          '<br><small style="color:var(--muted)">名付け：' + escapeHtml(n.by || '') + '</small></td></tr>';
+          '<br><small style="color:var(--muted)">' +
+          (n.kind === 'nickname' ? '愛称を決めた人：' : '名付け：') + escapeHtml(n.by || '') + '</small></td></tr>';
       });
       html += '</table>';
     }
@@ -222,7 +269,7 @@
     else {
       html += '<table>';
       state.partners.forEach(function (pt) {
-        html += '<tr><td>時代' + pt.era + '</td><td>' + escapeHtml(pt.role) + '</td></tr>';
+        html += '<tr><td>時代' + escapeHtml(String(pt.era)) + '</td><td>' + escapeHtml(pt.role) + '</td></tr>';
       });
       html += '</table>';
     }
@@ -235,6 +282,23 @@
 
   function doImport(rawObjOrCode, isCode) {
     var res = isCode ? E.parseImport(rawObjOrCode) : E.migrateSave(rawObjOrCode);
+    if (!res.ok && res.legacy) {
+      // 旧版（試作）のセーブは引き継がない。退避してから初期状態で始める
+      if (!window.confirm('旧版（試作）のセーブです。引き継げないため、今のセーブを退避して最初から始めます。よろしいですか？')) {
+        showTransferMsg('読み込みをやめました。');
+        return;
+      }
+      backupCurrent();
+      state = E.createState(scenario.start);
+      logLines = []; lastLogKey = '';
+      save();
+      el['modal-transfer'].classList.remove('open');
+      renderParams(null);
+      gotoScene(state.sceneId);
+      showTransferMsg('');
+      alert('旧版のセーブは引き継げないため、最初から始めました（元のセーブは退避済みです）。');
+      return;
+    }
     if (!res.ok) { showTransferMsg('読み込めませんでした：' + res.error); return; }
     if (!window.confirm('今のセーブに上書きします。よろしいですか？')) {
       showTransferMsg('読み込みをやめました。');
@@ -242,6 +306,7 @@
     }
     backupCurrent(); // 上書き前に現行セーブを退避
     state = res.state;
+    logLines = []; lastLogKey = '';
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {}
     el['modal-transfer'].classList.remove('open');
     renderParams(null);
@@ -268,12 +333,23 @@
       });
 
     el.stage.addEventListener('click', function () { advance(); });
+    // キーボードでも場面送りできるようにする（Space／Enter／→／↓）
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== ' ' && ev.key !== 'Enter' && ev.key !== 'ArrowRight' && ev.key !== 'ArrowDown') return;
+      var t = ev.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON')) return;
+      if (document.querySelector('.modal.open')) return;
+      if (!state || !currentScene) return;
+      ev.preventDefault();
+      advance();
+    });
     el['naming-free-btn'].addEventListener('click', function (ev) {
       ev.stopPropagation();
       decideName(el['naming-input'].value, currentScene);
     });
     el['naming-input'].addEventListener('click', function (ev) { ev.stopPropagation(); });
 
+    el['btn-log'].addEventListener('click', showLog);
     el['btn-record'].addEventListener('click', showRecord);
     el['btn-transfer'].addEventListener('click', function () {
       el['modal-transfer'].classList.add('open');
@@ -282,6 +358,7 @@
       if (!window.confirm('最初から始めますか？（今の記録は消えます）')) return;
       backupCurrent();
       state = E.createState(scenario.start);
+      logLines = []; lastLogKey = '';
       save();
       renderParams(null);
       gotoScene(scenario.start);
@@ -327,24 +404,35 @@
   /* ---- PWA：新版が出たら知らせてから切り替える（企画書9節） ---- */
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
+    var hadController = !!navigator.serviceWorker.controller;
     var refreshing = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController) return; // 初回登録時の claim では再読み込みしない
       if (refreshing) return;
       refreshing = true;
       window.location.reload();
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
+      function showBanner(worker) {
+        el['update-banner'].style.display = 'block';
+        el['update-banner'].onclick = function () { worker.postMessage({ type: 'SKIP_WAITING' }); };
+      }
       function watch(worker) {
         if (!worker) return;
         worker.addEventListener('statechange', function () {
           if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-            el['update-banner'].style.display = 'block';
-            el['update-banner'].onclick = function () { worker.postMessage({ type: 'SKIP_WAITING' }); };
+            showBanner(worker);
           }
         });
       }
+      // すでに待機中の新版がある場合は、待たずにすぐ知らせる
+      if (reg.waiting && navigator.serviceWorker.controller) showBanner(reg.waiting);
       if (reg.waiting) watch(reg.waiting);
       reg.addEventListener('updatefound', function () { watch(reg.installing); });
+      // ページが再び表示されたときに新版を確認する
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') reg.update();
+      });
     }).catch(function () { /* SW不可環境でもゲームは動く */ });
   }
 
