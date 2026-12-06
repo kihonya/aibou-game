@@ -143,7 +143,7 @@ allLines.forEach((l) => { whoCount[l.who] = (whoCount[l.who] || 0) + 1; });
 const topWho = Object.keys(whoCount).sort((a, b) => whoCount[b] - whoCount[a])[0];
 check('最も多い話者は手記の筆者（細谷）', topWho === '細谷');
 check('「記録」の行は全体の3割未満（主体ではない）', (whoCount['記録'] || 0) < allLines.length * 0.3);
-check('掛け合いの相手（澄子・大槻課長）の行がある', (whoCount['澄子'] || 0) >= 5 && (whoCount['大槻課長'] || 0) >= 5);
+check('掛け合いの相手（澄子・大槻室長）の行がある', (whoCount['澄子'] || 0) >= 5 && (whoCount['大槻室長'] || 0) >= 5);
 
 /* 7e. 史実の骨格チェック（修正済みの事実を守る） */
 const fullText = allLines.map((l) => l.text || '').join('\n');
@@ -153,7 +153,89 @@ check('ライカは帰ってこなかったことに触れている', fullText.i
 check('アポロ8号の後に9号・10号の試験が残る記述がある', fullText.includes('着陸船の試験飛行が2度'));
 check('計画名の由来に触れる誤読表現がない', !fullText.includes('計画の名前になった'));
 
-/* 8. 字数：各話 1,000〜1,300字（ai 行は rich/poor 両方を数える。2026-12-06 作法で厚めに） */
+/* 7f. 時代1の舞台設定（2026-12-06 決定）：日本の大学の研究所、日本側の軸、平和利用の原則 */
+const epText = (k) => (eps[k] || []).map((s) => s.lines.map((l) => l.text || '').join('\n')).join('\n');
+check('第1話で所属（北辰大学・宇宙工学研究所・計算室）が明示される',
+  epText('01').includes('北辰大学') && epText('01').includes('宇宙工学研究所') && epText('01').includes('計算室'));
+check('前身の航空研究所の解体と公職追放に触れている', fullText.includes('解体され') && fullText.includes('公職追放'));
+check('ペンシルロケット（1955年）が背景として出てくる', fullText.includes('ペンシルロケット') && fullText.includes('1955年'));
+check('カッパ6型が1958年に高度60キロへ到達した記録がある', fullText.includes('カッパ6型') && fullText.includes('高度60キロ'));
+check('カッパ8型が高度およそ200キロに届いた記録がある', fullText.includes('カッパ8型') && fullText.includes('高度およそ200キロ') && !fullText.includes('200キロを超えた'));
+check('平和利用と研究公開の原則に触れている', fullText.includes('平和利用') && fullText.includes('研究の公開'));
+check('1966年の国会での平和利用の質疑に触れている', fullText.includes('1966年') && fullText.includes('国会'));
+check('1964年の研究所の改組をめぐる議論に触れている', fullText.includes('1964年') && fullText.includes('改組'));
+check('第10話におおすみ（1970年2月11日・4番目）が自分たちの到達点として置かれている',
+  epText('10').includes('おおすみ') && epText('10').includes('1970年2月11日') && epText('10').includes('4番目'));
+check('実在人物（糸川英夫）は作中人物として登場しない', !fullText.includes('糸川'));
+
+/* 7g. メタ発言の禁止（2026-12-06 本人指摘）：話や時代の区切りを登場人物に発言させない。
+   区切りは「記録」の提示か画面の役目とし、人物の締めは手記の中の言葉で書く */
+const metaPats = [/第[0-9０-９一二三四五六七八九十]+話/, /ここまで/, /時代[0-9０-９一二三四五六七八九十]/, /次の話/, /読んでほしい/];
+const charLines = allLines.filter((l) => ['細谷', '澄子', '大槻室長'].includes(l.who));
+const lineTexts = (l) => [l.text || '', l.ai ? l.ai.rich : '', l.ai ? l.ai.poor : ''];
+check('登場人物の行に話番号・「はここまで」・時代番号などのメタ表現がない',
+  charLines.every((l) => lineTexts(l).every((t) => !metaPats.some((p) => p.test(t)))));
+
+/* 7h. 役職の見直し（2026-12-06 決定）：役職は大学の研究所に合わせる。
+   上司は「課長」ではなく計算室長（話者名は大槻室長）、細谷と澄子は技術職員（技官）で計算手は仕事の呼び名 */
+const scenarioJson = JSON.stringify(scenario);
+check('シナリオ内に「課長」が残っていない（話者名・本文・命名候補メモの全て）', !scenarioJson.includes('課長'));
+check('話者名が「大槻室長」になっている', (whoCount['大槻室長'] || 0) >= 5 && !whoCount['大槻課長']);
+check('研究所名が「宇宙工学研究所」で統一されている', epText('01').includes('宇宙工学研究所') && !scenarioJson.includes('宇宙観測研究所'));
+check('細谷が技官として採用された計算係と自己紹介している',
+  epText('01').includes('技官として採用された計算係') && epText('01').includes('呼び名は計算手'));
+
+/* 7i. 地理設定（2026-12-06 決定）：場所の解像度を上げる。
+   計算室の場所（戦前から残る古い研究棟）、実験場（秋田の道川海岸→1962年に鹿児島の内之浦）、
+   第10話のおおすみは細谷が内之浦へ出張して立ち会う */
+check('第1話で計算室の場所（古い研究棟・窓の外の銀杏並木）が描かれている',
+  epText('01').includes('古い研究棟') && epText('01').includes('銀杏並木'));
+check('第2話で秋田の道川海岸の実験に触れている', epText('02').includes('道川海岸') && epText('02').includes('秋田'));
+check('実験場が1962年に鹿児島の内之浦へ移ったことが分かる', fullText.includes('内之浦') && fullText.includes('1962年'));
+check('第10話で細谷が内之浦へ出張しておおすみの打ち上げに立ち会う',
+  epText('10').includes('内之浦') && epText('10').includes('出張'));
+check('相棒の肩書き（partnerRole）が「宇宙工学研究所の技官」になっている',
+  scenario.partnerRole === '宇宙工学研究所の技官');
+
+/* 7j. 節約の主体（2026-12-06 本人指摘）：時代1の計算機に自発性を持たせない。
+   印字の短縮・省略は、室長や計算係が機械時間の割り当てと印字の上限・省略を設定した結果として書く。
+   「言葉が痩せる」は細谷の感想としてのみ置く */
+check('第5話で印字の短縮が「人間（室長）が設定した」結果として明示される',
+  epText('05').includes('室長が、機械時間の割り当てを絞り') && epText('05').includes('印字には上限と省略の設定を入れた'));
+check('第5話で「設定を変えたのは人間」と細谷の手記が言い切っている',
+  epText('05').includes('設定を変えたのは、ぼくたち人間だ'));
+check('計算機自身が印字を削る主体として書かれていない',
+  !fullText.includes('計算機はまず印字を削る') && !fullText.includes('計算機は印字を削る'));
+check('第6話で設定を元に戻したのも人間（室長）と対で明示される',
+  epText('06').includes('室長は印字の設定を元に戻した') && epText('06').includes('省略は解除され'));
+check('ai 文面に自発・感情を匂わせる語が含まれない（設定の結果として読める文面のみ）',
+  aiLines.every((l) => !/(タリナイ|トマラナイ|ミジカイガ|ウレシイ|嬉しい|悲しい|サビシイ|ガンバル|ネガイ|ネガウ)/.test(l.ai.rich + l.ai.poor)));
+
+/* 7k. 計算の主体の書き分け（2026-12-06 本人方針＋Claudeファクトチェック反映）：
+   細谷たちの計算は自分たちの観測ロケット（カッパ、ラムダ）と観測データの解析のため。
+   海外の出来事は報せ・新聞・ラジオで届くものとして描き、日本の計算室が米ソの有人飛行や
+   アポロの計算に関わったように読める表現を置かない */
+check('アポロ8号の交信途絶は「40分あまり」と書かれている', fullText.includes('交信が途絶えた40分あまり') && !fullText.includes('交信が途絶えた数分間'));
+check('公職追放は研究所の廃止と原因を併記している', fullText.includes('公職追放や研究所の廃止で去った'));
+check('ガガーリンの「さあ、行こう」は発射の瞬間の言葉とされている', fullText.includes('発射の瞬間には「さあ、行こう」') && !fullText.includes('打ち上げの直前には「さあ、行こう」'));
+check('ソ連の有人飛行準備は秘密裏だったと書かれている（連日報道の表現がない）',
+  fullText.includes('秘密の向こうで進んでいた') && !fullText.includes('ラジオは連日、ソ連が有人飛行の準備'));
+check('おおすみまでの年数は「十数年」と書かれている', epText('10').includes('十数年かかって') && !fullText.includes('13年かかって'));
+check('1966年の国会質疑は平和利用・研究の公開・国際協力の原則として報じられる形になっている',
+  epText('06').includes('1966年') && epText('06').includes('研究の公開、国際協力'));
+check('内之浦は「1962年に開設された」実験場として書かれている', fullText.includes('1962年に開設された鹿児島の内之浦'));
+check('「スプートニク・ショック」が翌日の見出しとして書かれていない', !fullText.includes('スプートニク・ショック'));
+check('日本の計算室がアポロ等の計算に関わったように読める表現が残っていない',
+  !fullText.includes('ぼくたちの紙の束も、その一部だ') &&
+  !fullText.includes('有人飛行の軌道計算へと重心を移し始めた') &&
+  !fullText.includes('着陸船と司令船の軌道') &&
+  !fullText.includes('あの計算室の紙の束から、月まで来た') &&
+  !fullText.includes('次は、月計画の予算') &&
+  !fullText.includes('管制と計算室に、着陸成功の報が広がった'));
+check('計算機の記録一覧は自分たちの実績（追跡・カッパ・おおすみ）になっている',
+  fullText.includes('カッパ　カンソク　ケイサン') && fullText.includes('オオスミ　キドウ　ケイサン') && !fullText.includes('ユウジン　ヒコウ　ケイサン') && !fullText.includes('ツキメン　チャクリク'));
+
+/* 8. 字数：各話 1,100〜1,450字（ai 行は rich/poor 両方を数える。2026-12-06 舞台設定・地理設定の織り込みで厚めに） */
 const counts = {};
 scenario.scenes.forEach((s) => {
   let c = 0;
@@ -161,7 +243,7 @@ scenario.scenes.forEach((s) => {
   counts[epOf(s.id)] = (counts[epOf(s.id)] || 0) + c;
 });
 epKeys.forEach((k) => console.log('  第' + k + '話: ' + counts[k] + '字'));
-check('各話の字数が1,000〜1,300字の範囲', epKeys.every((k) => counts[k] >= 1000 && counts[k] <= 1300));
+check('各話の字数が1,100〜1,450字の範囲', epKeys.every((k) => counts[k] >= 1100 && counts[k] <= 1450));
 
 /* 9. セーブ：版2チェック・初期値補完・移行コード往復 */
 check('エンジンのセーブ版は2', E.SAVE_VERSION === 2);
