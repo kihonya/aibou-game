@@ -314,12 +314,13 @@ check('壊れたコードは拒否', E.parseImport(E.EXPORT_PREFIX + '!!!not-bas
 check('半角カナの名前も再会判定で一致', !!E.checkReunion([{ era: 1, name: 'ケイ' }], 'ｹｲ'));
 check('英字の大小違いも再会判定で一致', !!E.checkReunion([{ era: 3, name: 'Nova' }], 'NOVA'));
 
-/* 10. 挿絵：img を持つ場面は試作5場面＋第1話7場面だけ、指すファイルが実在する */
+/* 10. 挿絵：img を持つ場面は試作5場面＋第1話7場面＋第2話6場面だけ、指すファイルが実在する */
 const IMG_SCENES = ['e1_01_01', 'e1_01_02', 'e1_01_03', 'e1_01_04', 'e1_01_05', 'e1_01_06', 'e1_01_07',
-  'e1_02_01', 'e1_04_05', 'e1_05_02', 'e1_07_02', 'e1_09_02'];
+  'e1_02_01', 'e1_02_02', 'e1_02_03', 'e1_02_04', 'e1_02_05', 'e1_02_06', 'e1_02_07',
+  'e1_04_05', 'e1_05_02', 'e1_07_02', 'e1_09_02'];
 const imgScenes = scenario.scenes.filter((s) => s.img);
-check('img を持つ場面は12場面だけ', imgScenes.length === IMG_SCENES.length);
-check('img を持つ場面は試作5場面＋第1話7場面と一致し、値は art/<場面ID>.jpg',
+check('img を持つ場面は18場面だけ', imgScenes.length === IMG_SCENES.length);
+check('img を持つ場面は試作5場面＋第1話7場面＋第2話6場面と一致し、値は art/<場面ID>.jpg',
   IMG_SCENES.every((id) => scenes[id] && scenes[id].img === 'art/' + id + '.jpg'));
 check('img の指すファイルが実在する',
   imgScenes.every((s) => fs.existsSync(path.join(__dirname, '..', s.img))));
