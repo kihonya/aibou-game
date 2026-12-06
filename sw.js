@@ -5,7 +5,7 @@
  * 稼働中のキャッシュへ裏で個別に上書き（stale-while-revalidate の put）はしない。
  * ファイル単位で古い版と新しい版が混ざるのを防ぐためである（企画書10節）。
  */
-var CACHE_VERSION = 'aibou-v4';
+var CACHE_VERSION = 'aibou-v5';
 var CORE_FILES = [
   './',
   './index.html',
