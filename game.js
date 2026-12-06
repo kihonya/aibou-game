@@ -41,6 +41,31 @@
       '<text x="200" y="212" font-size="11" fill="#a9b6cc" text-anchor="middle">挿絵プレースホルダ：' + label + '</text></svg>';
   }
 
+  /* ---- 本番挿絵：場面に img があればその画像、無ければプレースホルダ ---- */
+  var preloadedArt = {};
+  function showArt(sc) {
+    if (sc.img) {
+      el.art.innerHTML = '<img src="' + escapeHtml(sc.img) + '" alt="" ' +
+        'style="width:100%;height:100%;object-fit:cover;display:block">';
+    } else {
+      el.art.innerHTML = artSVG(sc.art, scenario.title);
+    }
+  }
+  /* 次の場面（next と選択肢の行き先）の画像を先読みして、切り替えを滑らかにする */
+  function preloadNextArt(sc) {
+    var targets = [];
+    if (sc.next) targets.push(sc.next);
+    (sc.choices || []).forEach(function (c) { targets.push(c.next); });
+    targets.forEach(function (id) {
+      var n = sceneById(id);
+      if (n && n.img && !preloadedArt[n.img]) {
+        preloadedArt[n.img] = true;
+        var im = new Image();
+        im.src = n.img;
+      }
+    });
+  }
+
   /* ---- セーブ ---- */
   function save() {
     state.updatedAt = new Date().toISOString();
@@ -108,7 +133,8 @@
     if (sc.checkpoint) state.checkpoint = id;
     currentScene = sc;
     updatePosition(sc);
-    el.art.innerHTML = artSVG(sc.art, scenario.title);
+    showArt(sc);
+    preloadNextArt(sc);
     el.choices.style.display = 'none';
     el.naming.style.display = 'none';
     el['tap-hint'].style.visibility = 'visible';

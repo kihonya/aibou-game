@@ -5,7 +5,7 @@
  * 稼働中のキャッシュへ裏で個別に上書き（stale-while-revalidate の put）はしない。
  * ファイル単位で古い版と新しい版が混ざるのを防ぐためである（企画書10節）。
  */
-var CACHE_VERSION = 'aibou-v3';
+var CACHE_VERSION = 'aibou-v4';
 var CORE_FILES = [
   './',
   './index.html',
@@ -14,7 +14,12 @@ var CORE_FILES = [
   './manifest.json',
   './scenario/era1.json',
   './icon-192.svg',
-  './icon-512.svg'
+  './icon-512.svg',
+  './art/e1_02_01.jpg',
+  './art/e1_04_05.jpg',
+  './art/e1_05_02.jpg',
+  './art/e1_07_02.jpg',
+  './art/e1_09_02.jpg'
 ];
 
 self.addEventListener('install', function (event) {
