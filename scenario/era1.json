@@ -7,6 +7,7 @@
     {
       "id": "e1_01_01",
       "art": "sputnik",
+      "img": "art/e1_01_01.jpg",
       "checkpoint": true,
       "lines": [
         {
@@ -35,6 +36,7 @@
     {
       "id": "e1_01_02",
       "art": "calcroom",
+      "img": "art/e1_01_02.jpg",
       "lines": [
         {
           "who": "澄子",
@@ -58,6 +60,7 @@
     {
       "id": "e1_01_03",
       "art": "calcroom",
+      "img": "art/e1_01_03.jpg",
       "lines": [
         {
           "who": "大槻室長",
@@ -93,6 +96,7 @@
     {
       "id": "e1_01_04",
       "art": "sputnik",
+      "img": "art/e1_01_04.jpg",
       "lines": [
         {
           "who": "細谷",
@@ -112,6 +116,7 @@
     {
       "id": "e1_01_05",
       "art": "record",
+      "img": "art/e1_01_05.jpg",
       "lines": [
         {
           "who": "新聞",
@@ -127,6 +132,7 @@
     {
       "id": "e1_01_06",
       "art": "calcroom",
+      "img": "art/e1_01_06.jpg",
       "lines": [
         {
           "who": "細谷",
@@ -146,6 +152,7 @@
     {
       "id": "e1_01_07",
       "art": "record",
+      "img": "art/e1_01_07.jpg",
       "lines": [
         {
           "who": "細谷",
