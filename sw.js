@@ -1,0 +1,154 @@
+/* 『相棒』Service Worker：バージョン分けキャッシュ＋オフライン対応（企画書9節）
+ *
+ * キャッシュは版ごとに固定する。新版を出すときは CACHE_VERSION の名前を上げ、
+ * 新しいキャッシュへ一式をまとめて入れて切り替える。
+ * 稼働中のキャッシュへ裏で個別に上書き（stale-while-revalidate の put）はしない。
+ * ファイル単位で古い版と新しい版が混ざるのを防ぐためである（企画書10節）。
+ */
+var CACHE_VERSION = 'aibou-v18';
+var CORE_FILES = [
+  './',
+  './index.html',
+  './engine.js',
+  './game.js',
+  './manifest.json',
+  './scenario/era1.json',
+  './scenario/trivia1.json',
+  './icon-192.svg',
+  './icon-512.svg',
+  './art/e1_01_01.jpg',
+  './art/e1_01_02.jpg',
+  './art/e1_01_03.jpg',
+  './art/e1_01_04.jpg',
+  './art/e1_01_05.jpg',
+  './art/e1_01_06.jpg',
+  './art/e1_01_07.jpg',
+  './art/e1_02_01.jpg',
+  './art/e1_02_02.jpg',
+  './art/e1_02_03.jpg',
+  './art/e1_02_04.jpg',
+  './art/e1_02_05.jpg',
+  './art/e1_02_06.jpg',
+  './art/e1_02_07.jpg',
+  './art/e1_03_01.jpg',
+  './art/e1_03_02.jpg',
+  './art/e1_03_03.jpg',
+  './art/e1_03_04.jpg',
+  './art/e1_03_05.jpg',
+  './art/e1_03_06.jpg',
+  './art/e1_03_07.jpg',
+  './art/e1_04_01.jpg',
+  './art/e1_04_02.jpg',
+  './art/e1_04_03.jpg',
+  './art/e1_04_04.jpg',
+  './art/e1_04_05.jpg',
+  './art/e1_04_06.jpg',
+  './art/e1_04_07.jpg',
+  './art/e1_05_01.jpg',
+  './art/e1_05_02.jpg',
+  './art/e1_05_03.jpg',
+  './art/e1_05_04.jpg',
+  './art/e1_05_05.jpg',
+  './art/e1_05_06.jpg',
+  './art/e1_05_07.jpg',
+  './art/e1_06_01.jpg',
+  './art/e1_06_02.jpg',
+  './art/e1_06_03.jpg',
+  './art/e1_06_04.jpg',
+  './art/e1_06_05.jpg',
+  './art/e1_06_06.jpg',
+  './art/e1_06_07.jpg',
+  './art/e1_07_01.jpg',
+  './art/e1_07_02.jpg',
+  './art/e1_07_03.jpg',
+  './art/e1_07_04.jpg',
+  './art/e1_07_05.jpg',
+  './art/e1_07_06.jpg',
+  './art/e1_07_07.jpg',
+  './art/e1_08_01.jpg',
+  './art/e1_08_02.jpg',
+  './art/e1_08_03.jpg',
+  './art/e1_08_04.jpg',
+  './art/e1_08_05.jpg',
+  './art/e1_08_06.jpg',
+  './art/e1_08_07.jpg',
+  './art/e1_09_01.jpg',
+  './art/e1_09_02.jpg',
+  './art/e1_09_03.jpg',
+  './art/e1_09_04.jpg',
+  './art/e1_09_05.jpg',
+  './art/e1_09_06.jpg',
+  './art/e1_09_07.jpg',
+  './art/e1_10_01.jpg',
+  './art/e1_10_02.jpg',
+  './art/e1_10_03.jpg',
+  './art/e1_10_04.jpg',
+  './art/e1_10_05.jpg',
+  './art/e1_10_06.jpg',
+  './art/e1_10_07.jpg'
+];
+
+self.addEventListener('install', function (event) {
+  event.waitUntil(
+    caches.open(CACHE_VERSION).then(function (cache) {
+      // ブラウザの HTTP キャッシュから古いファイルを拾わないよう、取り直してから入れる
+      return Promise.all(CORE_FILES.map(function (url) {
+        return fetch(new Request(url, { cache: 'reload' })).then(function (res) {
+          if (!res || !res.ok) throw new Error('install fetch failed: ' + url);
+          return cache.put(url, res);
+        });
+      }));
+    })
+  );
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.map(function (key) {
+        if (key !== CACHE_VERSION) return caches.delete(key);
+        return null;
+      }));
+    }).then(function () { return self.clients.claim(); })
+  );
+});
+
+self.addEventListener('message', function (event) {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+self.addEventListener('fetch', function (event) {
+  var url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // 例外：シナリオデータ（scenario/ 配下）はネットワーク優先にする。
+  // 連載の更新はシナリオの差し替えが中心で、鉄則（場面IDを変えない・消さない、
+  // 追加のみ）により旧エンジンと新シナリオの混在でも壊れない設計のため、
+  // ここだけは版固定の例外とする。取得できたらキャッシュも差し替える
+  // （オフライン時はキャッシュから読めるようにするため）。
+  if (url.pathname.indexOf('/scenario/') !== -1) {
+    event.respondWith(
+      fetch(event.request).then(function (res) {
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE_VERSION).then(function (cache) { cache.put(event.request, copy); });
+        }
+        return res;
+      }).catch(function () {
+        return caches.match(event.request);
+      })
+    );
+    return;
+  }
+  event.respondWith(
+    caches.match(event.request).then(function (cached) {
+      if (cached) return cached; // この版のキャッシュにあるものは、そのまま返す（裏更新しない）
+      return fetch(event.request).catch(function () {
+        // オフラインで未キャッシュのページ遷移は、キャッシュ済みの入口を返す
+        if (event.request.mode === 'navigate') return caches.match('./index.html');
+        return new Response('', { status: 504, statusText: 'offline' });
+      });
+    })
+  );
+});
