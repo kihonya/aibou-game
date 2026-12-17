@@ -386,7 +386,7 @@ check('game.js はトリビアをセーブと別キー（aibou-trivia-v1）で�
 check('game.js は scenario/trivia1.json を読み込む（ネットワーク優先の置き方）', gameJs.includes("'scenario/trivia1.json'"));
 check('index.html にトリビア用モーダルと幕間の案内がある',
   indexHtml.includes('id="modal-trivia"') && indexHtml.includes('id="interlude"'));
-check('sw.js の CACHE_VERSION は aibou-v19', swJs.includes("CACHE_VERSION = 'aibou-v19'"));
+check('sw.js の CACHE_VERSION は aibou-v20', swJs.includes("CACHE_VERSION = 'aibou-v20'"));
 check('sw.js の CORE_FILES に scenario/trivia1.json が入っている', swJs.includes("'./scenario/trivia1.json'"));
 /* M9（最終チェック保留項目）：最終場面の本文からゲーム機能の案内を外し、画面の仕組み側で出す */
 const endText = ends[0].lines.map((l) => l.text || '').join('\n');
