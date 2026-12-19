@@ -8,10 +8,12 @@
   /* 幕間トリビアの既読ストアは、セーブとは別のキーで持つ（セーブ形式を変えないため）。
    * セーブ移行コードにも含まれない、端末内だけの記録。 */
   var TRIVIA_KEY = 'aibou-trivia-v1';
-  var TRIVIA_FILES = ['scenario/trivia1.json']; // scenario/ 配下＝SWのネットワーク優先の対象
+  var TRIVIA_FILES = ['scenario/trivia1.json', 'scenario/trivia2.json']; // scenario/ 配下＝SWのネットワーク優先の対象
+  var SCENARIO_FILES = ['scenario/era1.json', 'scenario/era2.json']; // 時代ごとのシナリオ（連載で増える）
 
-  var scenario = null;
-  var scenes = {};
+  var scenario = null;   // 現在の時代のシナリオ
+  var scenarios = {};    // era -> シナリオ（読み込めたものだけ）
+  var scenes = {};       // 全時代ぶんの場面（場面IDは時代プレフィックスで一意）
   var state = null;
   var currentScene = null;
   var logLines = [];   // 読み返し用：表示した行の履歴（セーブには含めない）
@@ -26,6 +28,7 @@
    'naming-free-btn', 'stage', 'p-tech', 'p-funds', 'p-resources', 'position',
    'interlude', 'interlude-text', 'btn-interlude-read', 'btn-interlude-later',
    'sysnote', 'btn-sysnote-close',
+   'era-next', 'era-next-text', 'btn-era-next',
    'modal-trivia', 'trivia-title', 'trivia-body',
    'modal-record', 'modal-transfer', 'record-body', 'modal-log', 'log-body',
    'modal-howto',
@@ -152,6 +155,13 @@
 
   function sceneById(id) { return scenes[id] || null; }
 
+  /* 現在の state が属する時代のシナリオを、表示・記録用の scenario に合わせる。
+   * セーブ読み込み／移行で時代が変わったときに呼ぶ（時代2の途中のセーブで
+   * 再訪した読者が、時代1のシナリオ前提に戻されないようにするため）。 */
+  function syncScenarioToState() {
+    if (state && scenarios[state.era]) scenario = scenarios[state.era];
+  }
+
   function gotoScene(id) {
     var sc = sceneById(id);
     if (!sc) { // 今いる場面が無くなっていたらチェックポイントへ戻る（企画書10節）
@@ -170,6 +180,7 @@
     el.interlude.style.display = 'none';
     pendingInterlude = null;
     el.sysnote.style.display = 'none';
+    el['era-next'].style.display = 'none';
     endNoticeShown = false;
     el['tap-hint'].style.visibility = 'visible';
     if (sc.type === 'naming') E.addPartner(state, scenario.era, scenario.partnerRole);
@@ -216,7 +227,8 @@
 
   function advance() {
     if (el.choices.style.display !== 'none' || el.naming.style.display !== 'none' ||
-        el.interlude.style.display !== 'none' || el.sysnote.style.display !== 'none') return;
+        el.interlude.style.display !== 'none' || el.sysnote.style.display !== 'none' ||
+        el['era-next'].style.display !== 'none') return;
     state.lineIndex++;
     if (state.lineIndex < currentScene.lines.length) {
       renderLine();
@@ -234,20 +246,46 @@
     handleEndScene(sc); // end場面
   }
 
-  /* 時代の最終場面を読み終えたら：システム案内を出し、幕間トリビアを解放（初回だけ案内も出す） */
+  /* 時代の最終場面を読み終えたら：システム案内を出し、幕間トリビアを解放（初回だけ案内も出す）。
+   * 次の時代のシナリオが読み込めていれば、続けて「次の時代へ進む」導線も出す（自動では進まない）。 */
   function handleEndScene(sc) {
     el['tap-hint'].style.visibility = 'hidden';
     showSysNote();
     var tr = triviaForScene(sc.id);
-    if (!tr) return;
-    E.unlockTrivia(triviaStore, tr.id);
-    if (!E.isTriviaPresented(triviaStore, tr.id)) {
-      E.markTriviaPresented(triviaStore, tr.id);
-      saveTriviaStore();
-      showInterlude(tr);
-    } else {
-      saveTriviaStore();
+    if (tr) {
+      E.unlockTrivia(triviaStore, tr.id);
+      if (!E.isTriviaPresented(triviaStore, tr.id)) {
+        E.markTriviaPresented(triviaStore, tr.id);
+        saveTriviaStore();
+        showInterlude(tr);
+      } else {
+        saveTriviaStore();
+      }
     }
+    showEraNext();
+  }
+
+  /* 次の時代がある場合だけ、その時代へのボタンを出す */
+  function showEraNext() {
+    var next = scenarios[state.era + 1];
+    if (!next) return;
+    el['era-next-text'].textContent = '時代' + state.era + 'は、ここまでです。' +
+      '次の時代「' + next.title + '」が始まります。記録と数字は、そのまま引き継がれます。';
+    el['era-next'].style.display = 'flex';
+    el['btn-era-next'].textContent = '時代' + next.era + 'へ進む';
+  }
+
+  /* 時代の切り替わり：state は保ったまま次の時代へ（パラメータ・名前は引き継ぎ、
+   * 資金は新時代の開始予算として下限まで補充される。engine.js の advanceEra を参照） */
+  function advanceToNextEra() {
+    var next = scenarios[state.era + 1];
+    if (!next) return;
+    E.advanceEra(state, next.era, next.start, next.partnerRole);
+    scenario = next;
+    el['era-next'].style.display = 'none';
+    el.sysnote.style.display = 'none';
+    renderParams(null);
+    gotoScene(next.start);
   }
 
   /* 最終場面の締めに、ゲーム機能の案内をシステム表示として出す（本文の外。M9対応）。
@@ -413,6 +451,7 @@
         return;
       }
       backupCurrent();
+      scenario = scenarios[1] || scenario;
       state = E.createState(scenario.start);
       logLines = []; lastLogKey = '';
       save();
@@ -430,6 +469,7 @@
     }
     backupCurrent(); // 上書き前に現行セーブを退避
     state = res.state;
+    syncScenarioToState(); // 読み込んだセーブの時代にシナリオを合わせる
     logLines = []; lastLogKey = '';
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {}
     el['modal-transfer'].classList.remove('open');
@@ -449,20 +489,29 @@
         .then(function (json) { if (json && json.id && Array.isArray(json.lines)) triviaList.push(json); })
         .catch(function () { /* トリビアが無くても本編は動く */ });
     });
-    fetch('scenario/era1.json')
-      .then(function (r) { if (!r.ok) throw new Error('scenario load failed'); return r.json(); })
-      .then(function (json) {
-        scenario = json;
+    // 全時代のシナリオを読み込む（時代2以降が読めなくても時代1は遊べるよう、個別に許容する）
+    Promise.all(SCENARIO_FILES.map(function (url) {
+      return fetch(url)
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; });
+    })).then(function (jsons) {
+      jsons.forEach(function (json) {
+        if (!json || !Array.isArray(json.scenes)) return;
+        scenarios[json.era] = json;
         json.scenes.forEach(function (sc) { scenes[sc.id] = sc; });
-        var loaded = load();
-        state = loaded || E.createState(scenario.start);
-        if (!sceneById(state.sceneId)) state.sceneId = state.checkpoint || scenario.start;
-        renderParams(null);
-        gotoScene(state.sceneId);
-      })
-      .catch(function () {
-        el.text.textContent = 'シナリオの読み込みに失敗しました。通信環境を確認して、もう一度開いてください。';
       });
+      if (!scenarios[1]) throw new Error('scenario load failed');
+      scenario = scenarios[1];
+      var loaded = load();
+      state = loaded || E.createState(scenario.start);
+      syncScenarioToState(); // セーブが属する時代のシナリオで始める（時代2の途中のセーブを時代1へ戻さない）
+      if (!sceneById(state.sceneId)) state.sceneId = state.checkpoint || scenario.start;
+      if (!sceneById(state.sceneId)) state.sceneId = scenario.start;
+      renderParams(null);
+      gotoScene(state.sceneId);
+    }).catch(function () {
+      el.text.textContent = 'シナリオの読み込みに失敗しました。通信環境を確認して、もう一度開いてください。';
+    });
 
     el.stage.addEventListener('click', function () { advance(); });
     // キーボードでも場面送りできるようにする（Space／Enter／→／↓）
@@ -491,6 +540,10 @@
       ev.stopPropagation();
       el.sysnote.style.display = 'none';
     });
+    el['btn-era-next'].addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      advanceToNextEra();
+    });
     el['naming-free-btn'].addEventListener('click', function (ev) {
       ev.stopPropagation();
       decideName(el['naming-input'].value, currentScene);
@@ -508,6 +561,7 @@
     el['btn-restart'].addEventListener('click', function () {
       if (!window.confirm('最初から始めますか？（今の記録は消えます）')) return;
       backupCurrent();
+      scenario = scenarios[1] || scenario; // 最初から＝時代1から
       state = E.createState(scenario.start);
       logLines = []; lastLogKey = '';
       save();

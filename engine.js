@@ -8,6 +8,7 @@
   var SAVE_VERSION = 2;          // セーブ形式の版番号（版1＝試作は引き継がない。下の migrateSave を参照）
   var EXPORT_PREFIX = 'AIBOU1:'; // セーブ移行コードの接頭辞（形式の識別子。版の判定は中身の version で行う）
   var FUNDS_LOW = 15;            // これ未満でAIがトークン不足（省エネ文体）になる
+  var ERA_BUDGET_FLOOR = 20;     // 時代の切り替わりで補充される資金の下限（新時代の開始予算）
 
   function defaultParams() {
     return { tech: 10, funds: 30, resources: 10 };
@@ -85,6 +86,26 @@
     var rec = { era: era, name: name, by: by, kind: kind || 'name', reunion: !!past };
     state.names.push(rec);
     return rec;
+  }
+
+  /* 時代の切り替わり（遷移）処理。state は作り直さず、そのまま次の時代へ進める。
+   * - era／sceneId／checkpoint を次の時代の開始場面へ移す
+   * - 次の時代の相棒（人間）を partners へ登録する
+   * - 資金は新時代の開始予算として ERA_BUDGET_FLOOR まで補充する（下限設定方式）。
+   *   時代1を資金0で終えても時代2の全コスト（最大支出ルートの累計18）を払い切れる
+   *   ようにするためで、それ以上貯めてきた場合はそのまま（優位は保たれる）。
+   *   補充はこの遷移の瞬間だけ。セーブ読み込み（migrateSave）では行わない。
+   */
+  function advanceEra(state, nextEra, startSceneId, partnerRole) {
+    state.era = nextEra;
+    state.sceneId = startSceneId;
+    state.lineIndex = 0;
+    state.checkpoint = startSceneId;
+    addPartner(state, nextEra, partnerRole);
+    if (state.params.funds < ERA_BUDGET_FLOOR) {
+      state.params.funds = ERA_BUDGET_FLOOR;
+    }
+    return state;
   }
 
   function addPartner(state, era, role) {
@@ -247,7 +268,9 @@
     SAVE_VERSION: SAVE_VERSION,
     EXPORT_PREFIX: EXPORT_PREFIX,
     FUNDS_LOW: FUNDS_LOW,
+    ERA_BUDGET_FLOOR: ERA_BUDGET_FLOOR,
     createState: createState,
+    advanceEra: advanceEra,
     applyEffects: applyEffects,
     isFundsLow: isFundsLow,
     pickAiLine: pickAiLine,
