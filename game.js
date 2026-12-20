@@ -414,7 +414,7 @@
     var entry = E.getEraLog(logStore, era);
     if (!entry) return;
     var title = entry.title || (scenarios[era] ? scenarios[era].title : '');
-    el['fulllog-title'].textContent = '時代' + era + '「' + title + '」全文ログ';
+    el['fulllog-title'].textContent = '時代' + era + '「' + eraShortTitle(era, title) + '」全文ログ';
     el['fulllog-body'].innerHTML = entry.entries.map(function (e) {
       if (typeof e.choice === 'string') {
         return '<p class="log-choice">▶ ' + escapeHtml(e.choice) + '</p>';
@@ -502,12 +502,25 @@
     });
   }
 
+  /* 時代の題名データ（scenario.title）は先頭に「時代N 」を含む
+   * （例：「時代1 黎明と月へ」）。表示側で「時代N」を前置する箇所では、
+   * 題名側の先頭の「時代N 」を取り除いてから使い、「時代N」が二重に
+   * 出ないようにする。題名データ自体は変更しない。 */
+  function eraShortTitle(era, title) {
+    var s = String(title == null ? '' : title);
+    var prefix = '時代' + era;
+    if (s.indexOf(prefix) === 0) {
+      s = s.slice(prefix.length).replace(/^[ 　]+/, '');
+    }
+    return s;
+  }
+
   /* ---- 開拓記録 ---- */
   function showRecord() {
     var p = state.params;
     var html = '<p style="color:var(--muted)">歴代の名前と歴代の相棒は、この記録で確かめられます。別の端末へ移るときは、画面下の「セーブ移行」から記録を持っていけます。</p>' +
       '<table>' +
-      '<tr><th>現在の時代</th><td>時代' + state.era + '（' + escapeHtml(scenario.title) + '）</td></tr>' +
+      '<tr><th>現在の時代</th><td>時代' + state.era + '（' + escapeHtml(eraShortTitle(state.era, scenario.title)) + '）</td></tr>' +
       '<tr><th>技術</th><td>' + p.tech + '</td></tr>' +
       '<tr><th>資金</th><td>' + p.funds + (E.isFundsLow(state) ? '（不足気味：AIは省エネ文体）' : '') + '</td></tr>' +
       '<tr><th>資源</th><td>' + p.resources + '</td></tr></table>';
@@ -540,7 +553,7 @@
       .sort(function (a, b) { return a - b; });
     html += '<h3>時代を選ぶ</h3>';
     eraNums.forEach(function (n) {
-      var eraTitle = scenarios[n].title;
+      var eraTitle = eraShortTitle(n, scenarios[n].title);
       if (E.isEraFinished(progressStore, n)) {
         html += '<button class="btn" data-replay="' + n + '" type="button">' +
           '時代' + n + '「' + escapeHtml(eraTitle) + '」を読み直す</button>';
@@ -573,7 +586,7 @@
     html += '<h3>全文ログ（自分の選んだ道）</h3>';
     eraNums.forEach(function (n) {
       var entry = E.getEraLog(logStore, n);
-      var eraTitle = scenarios[n].title;
+      var eraTitle = eraShortTitle(n, scenarios[n].title);
       if (entry) {
         html += '<button class="btn" data-fulllog="' + n + '" type="button">' +
           '時代' + n + '「' + escapeHtml(eraTitle) + '」の全文ログを読む</button>';
@@ -616,7 +629,7 @@
     if (!target || !E.isEraFinished(progressStore, era)) return;
     pendingReplayEra = era;
     el['era-confirm-text'].textContent =
-      '時代' + era + '「' + target.title + '」を、最初から読み直します。' +
+      '時代' + era + '「' + eraShortTitle(era, target.title) + '」を、最初から読み直します。' +
       'いま読んでいる途中の進行位置（時代' + state.era + '）は、読み直しに置き換わります。' +
       '読み終えた時代の記録・幕間トリビア・全文ログは、そのまま残ります。';
     el['modal-era-confirm'].classList.add('open');
