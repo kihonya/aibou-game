@@ -20,8 +20,10 @@
   header .title{font-size:15px;font-weight:700;letter-spacing:.02em;}
   header .title small{display:block;font-weight:400;color:var(--muted);font-size:11px;margin-top:2px;}
   #position{color:var(--accent);font-size:12px;font-weight:700;margin-top:4px;min-height:15px;}
-  #log-body p{margin:0 0 10px;}
-  #log-body .log-who{color:var(--accent);font-size:12px;font-weight:700;}
+  #log-body p, #fulllog-body p{margin:0 0 10px;}
+  #log-body .log-who, #fulllog-body .log-who{color:var(--accent);font-size:12px;font-weight:700;}
+  #fulllog-body p{font-size:15px;line-height:1.9;}
+  #fulllog-body .log-choice{color:var(--accent);font-weight:700;}
   #params{display:flex;gap:8px;padding:6px 14px 10px;}
   .param{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:10px;
     padding:8px 6px;text-align:center;}
@@ -138,7 +140,7 @@
     <h3>アプリのように使う</h3>
     <p>ブラウザのメニューから「ホーム画面に追加」すると、アプリのようにアイコンから開けるようになります。一度読み込んだ内容は、オフラインでも読めます。</p>
     <h3>連載について</h3>
-    <p>この物語は連載形式で、時代が順に増えていきます。ひとつの時代を読み終えると、その時代にまつわる豆知識「幕間トリビア」が開きます。開いたトリビアは「開拓記録」からいつでも読み返せます。</p>
+    <p>この物語は連載形式で、時代が順に増えていきます。ひとつの時代を読み終えると、その時代にまつわる豆知識「幕間トリビア」が開きます。開いたトリビアは「開拓記録」からいつでも読み返せます。読み終えた時代は、自分が選んだ道のりの全文（表示された文章と選んだ選択肢）を「全文ログ」として、やはり「開拓記録」から通して読み返せます。</p>
     <button class="btn" data-close type="button">閉じる</button>
   </div>
 </div>
@@ -163,6 +165,14 @@
   <div class="sheet">
     <h2 id="trivia-title">幕間トリビア</h2>
     <div id="trivia-body"></div>
+    <button class="btn" data-close type="button">閉じる</button>
+  </div>
+</div>
+
+<div class="modal" id="modal-fulllog">
+  <div class="sheet">
+    <h2 id="fulllog-title">全文ログ</h2>
+    <div id="fulllog-body"></div>
     <button class="btn" data-close type="button">閉じる</button>
   </div>
 </div>

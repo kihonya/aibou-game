@@ -8,8 +8,11 @@
   /* 幕間トリビアの既読ストアは、セーブとは別のキーで持つ（セーブ形式を変えないため）。
    * セーブ移行コードにも含まれない、端末内だけの記録。 */
   var TRIVIA_KEY = 'aibou-trivia-v1';
-  var TRIVIA_FILES = ['scenario/trivia1.json', 'scenario/trivia2.json']; // scenario/ 配下＝SWのネットワーク優先の対象
-  var SCENARIO_FILES = ['scenario/era1.json', 'scenario/era2.json']; // 時代ごとのシナリオ（連載で増える）
+  /* 全文ログ（時代クリア後に自分の選んだ道を読み返す記録）も、セーブとは別の
+   * キーで持つ端末内の記録。セーブ形式（版2）・移行コードには含めない。 */
+  var LOG_KEY = 'aibou-log-v1';
+  var TRIVIA_FILES = ['scenario/trivia1.json', 'scenario/trivia2.json', 'scenario/trivia3.json']; // scenario/ 配下＝SWのネットワーク優先の対象
+  var SCENARIO_FILES = ['scenario/era1.json', 'scenario/era2.json', 'scenario/era3.json']; // 時代ごとのシナリオ（連載で増える）
 
   var scenario = null;   // 現在の時代のシナリオ
   var scenarios = {};    // era -> シナリオ（読み込めたものだけ）
@@ -18,8 +21,10 @@
   var currentScene = null;
   var logLines = [];   // 読み返し用：表示した行の履歴（セーブには含めない）
   var lastLogKey = '';
+  var afterNamingKeys = {}; // '時代:場面ID' -> true。正式な命名より後ろの場面（話者名の切り替え対象）
   var triviaList = []; // 読み込めた幕間トリビアのデータ
   var triviaStore = E.createTriviaStore();
+  var logStore = E.createLogStore(); // 全文ログ（自分の選んだ道の記録）
   var pendingInterlude = null; // 案内表示中のトリビア
   var endNoticeShown = false; // 最終場面のシステム案内をこの場面訪問で出したか
 
@@ -30,6 +35,7 @@
    'sysnote', 'btn-sysnote-close',
    'era-next', 'era-next-text', 'btn-era-next',
    'modal-trivia', 'trivia-title', 'trivia-body',
+   'modal-fulllog', 'fulllog-title', 'fulllog-body',
    'modal-record', 'modal-transfer', 'record-body', 'modal-log', 'log-body',
    'modal-howto',
    'btn-record', 'btn-transfer', 'btn-restart', 'btn-log', 'btn-howto',
@@ -128,6 +134,23 @@
   function saveTriviaStore() {
     try { localStorage.setItem(TRIVIA_KEY, JSON.stringify(triviaStore)); } catch (e) {}
   }
+  /* ---- 全文ログストア（セーブとは別キー。壊れていたら初期化して続行） ---- */
+  function loadLogStore() {
+    var raw = null;
+    try { raw = localStorage.getItem(LOG_KEY); } catch (e) {}
+    if (!raw) return E.createLogStore();
+    try { return E.sanitizeLogStore(JSON.parse(raw)); }
+    catch (e) { return E.createLogStore(); }
+  }
+  function saveLogStore() {
+    try { localStorage.setItem(LOG_KEY, JSON.stringify(logStore)); } catch (e) {}
+  }
+  /* 場面ID（e1_05_02 形式）から時代番号を導出する（updatePosition と同じ流儀） */
+  function eraOfScene(id) {
+    var m = /^e(\d+)_/.exec(id || '');
+    return m ? parseInt(m[1], 10) : (state ? state.era : 1);
+  }
+
   function triviaForScene(sceneId) {
     for (var i = 0; i < triviaList.length; i++) {
       if (triviaList[i].afterScene === sceneId) return triviaList[i];
@@ -162,6 +185,31 @@
     if (state && scenarios[state.era]) scenario = scenarios[state.era];
   }
 
+  /* 正式な命名（kind: 'name'）より後ろの場面の一覧を作る。
+   * 命名のある時代では、その命名場面より後ろの場面（engine.js の
+   * scenesAfterNaming）。命名より後の時代は全場面が対象になる。
+   * この一覧にある場面では、本文の話者「支援」を選んだ名前で表示する。 */
+  function buildAfterNamingKeys() {
+    afterNamingKeys = {};
+    var namingEra = null;
+    Object.keys(scenarios).forEach(function (k) {
+      var sc = scenarios[k];
+      var has = sc.scenes.some(function (s) { return s.type === 'naming' && s.kind === 'name'; });
+      if (has && (namingEra === null || sc.era < namingEra)) namingEra = sc.era;
+    });
+    if (namingEra === null) return;
+    Object.keys(scenarios).forEach(function (k) {
+      var sc = scenarios[k];
+      if (sc.era < namingEra) return;
+      var after = (sc.era === namingEra) ? E.scenesAfterNaming(sc) : null;
+      sc.scenes.forEach(function (s) {
+        if (sc.era > namingEra || (after && after[s.id])) {
+          afterNamingKeys[sc.era + ':' + s.id] = true;
+        }
+      });
+    });
+  }
+
   function gotoScene(id) {
     var sc = sceneById(id);
     if (!sc) { // 今いる場面が無くなっていたらチェックポイントへ戻る（企画書10節）
@@ -184,6 +232,9 @@
     endNoticeShown = false;
     el['tap-hint'].style.visibility = 'visible';
     if (sc.type === 'naming') E.addPartner(state, scenario.era, scenario.partnerRole);
+    // 場面に入った時点で立つフラグ（時代3 第8話のトークン恒久低下など）。
+    // 何度入り直しても同じ結果になる（フラグを立てるだけ）ので冪等。
+    if (sc.setFlags) E.applyEffects(state, { flags: sc.setFlags });
     renderLine();
     save();
   }
@@ -203,13 +254,21 @@
     var line = sc.lines[state.lineIndex];
     if (!line) { finishScene(); return; }
     var text = E.pickAiLine(line, state);
-    el.who.textContent = line.who || '';
+    // 命名より後ろの場面では、話者「支援」を選んだ名前で表示する
+    // （engine.js の resolveSpeaker。表示・履歴・全文ログで同じ名前を使う）
+    var who = E.resolveSpeaker(state, line.who || '',
+      !!afterNamingKeys[eraOfScene(sc.id) + ':' + sc.id]);
+    el.who.textContent = who;
     el.text.textContent = text;
     // 読み返し用に履歴へ貯める（同じ行の再表示は重ねない）
     var key = sc.id + ':' + state.lineIndex;
     if (key !== lastLogKey) {
       lastLogKey = key;
-      logLines.push({ who: line.who || '', text: text });
+      logLines.push({ who: who, text: text });
+      // 全文ログ（端末内に残る記録）にも同じ行を貯める。中断・再開で場面の頭から
+      // 表示し直しても、記録側のキーで二重記録を防ぐ（engine.js の logAppendLine）
+      E.logAppendLine(logStore, eraOfScene(sc.id), key, who, text);
+      saveLogStore();
     }
   }
 
@@ -250,6 +309,10 @@
    * 次の時代のシナリオが読み込めていれば、続けて「次の時代へ進む」導線も出す（自動では進まない）。 */
   function handleEndScene(sc) {
     el['tap-hint'].style.visibility = 'hidden';
+    // 時代を読み終えたので、全文ログをこの時代の分として確定させる
+    // （再プレイの完走では最新の完走分に置き換わる。logFinalizeEra は冪等）
+    E.logFinalizeEra(logStore, eraOfScene(sc.id), scenario.title);
+    saveLogStore();
     showSysNote();
     var tr = triviaForScene(sc.id);
     if (tr) {
@@ -280,6 +343,10 @@
   function advanceToNextEra() {
     var next = scenarios[state.era + 1];
     if (!next) return;
+    // 時代の切り替わりでも、前の時代の全文ログを確定させてから進む
+    // （通常は最終場面で確定済みで、これは保険。logFinalizeEra は冪等）
+    E.logFinalizeEra(logStore, state.era, scenario.title);
+    saveLogStore();
     E.advanceEra(state, next.era, next.start, next.partnerRole);
     scenario = next;
     el['era-next'].style.display = 'none';
@@ -318,8 +385,25 @@
     el['modal-trivia'].classList.add('open');
   }
 
+  /* 全文ログの閲覧：確定済みの記録を、歩いた順にそのまま通して表示する */
+  function showFullLog(era) {
+    var entry = E.getEraLog(logStore, era);
+    if (!entry) return;
+    var title = entry.title || (scenarios[era] ? scenarios[era].title : '');
+    el['fulllog-title'].textContent = '時代' + era + '「' + title + '」全文ログ';
+    el['fulllog-body'].innerHTML = entry.entries.map(function (e) {
+      if (typeof e.choice === 'string') {
+        return '<p class="log-choice">▶ ' + escapeHtml(e.choice) + '</p>';
+      }
+      return '<p>' + (e.who ? '<span class="log-who">' + escapeHtml(e.who) + '</span><br>' : '') +
+        escapeHtml(e.text) + '</p>';
+    }).join('');
+    el['modal-fulllog'].classList.add('open');
+  }
+
   function effectHint(effects) {
     if (!effects) return '';
+    effects = E.effectiveEffects(state, effects); // トークン割引後の数字を表示する（実際の適用と一致させる）
     var names = { tech: '技術', funds: '資金', resources: '資源' };
     var parts = [];
     Object.keys(names).forEach(function (k) {
@@ -333,7 +417,7 @@
     el['tap-hint'].style.visibility = 'hidden';
     var box = el.choices;
     box.innerHTML = '';
-    sc.choices.forEach(function (ch) {
+    sc.choices.forEach(function (ch, idx) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'choice';
@@ -345,6 +429,9 @@
         ev.stopPropagation();
         E.applyEffects(state, ch.effects);
         renderParams(ch.effects || {});
+        // 全文ログに「選んだ選択肢」を残す（選ばなかった分岐は残さない）
+        E.logAppendChoice(logStore, eraOfScene(sc.id), sc.id + ':c' + idx, ch.label);
+        saveLogStore();
         gotoScene(ch.next);
       });
       box.appendChild(b);
@@ -375,6 +462,9 @@
     var past = E.checkReunion(state.names, name);
     var rec = E.addName(state, scenario.era, name, scenario.partnerRole, sc.kind);
     if (past && !rec.reunion) rec.reunion = true;
+    // 全文ログに命名の決定も残す（自分の選んだ道の一部として）
+    E.logAppendChoice(logStore, eraOfScene(sc.id), sc.id + ':name', '「' + name + '」と名付けた');
+    saveLogStore();
     if (past) {
       alert('その名前は、時代' + past.era + 'で呼ばれていた名前です。\n（再会イベント：本編では特別な場面と回想話が開きます）');
     }
@@ -429,11 +519,37 @@
           (E.isTriviaRead(triviaStore, t.id) ? '' : '（未読）') + '</button>';
       });
     }
+    /* 全文ログ：読み終えた時代は、自分の選んだ道を通して読み返せる。
+     * 記録が無い時代は、その旨が分かる表示にする（この仕組みができる前に
+     * 読み終えた時代は、記録が残っていないのが仕様として正しい）。 */
+    html += '<h3>全文ログ（自分の選んだ道）</h3>';
+    var eraNums = Object.keys(scenarios).map(function (k) { return parseInt(k, 10); })
+      .sort(function (a, b) { return a - b; });
+    eraNums.forEach(function (n) {
+      var entry = E.getEraLog(logStore, n);
+      var eraTitle = scenarios[n].title;
+      if (entry) {
+        html += '<button class="btn" data-fulllog="' + n + '" type="button">' +
+          '時代' + n + '「' + escapeHtml(eraTitle) + '」の全文ログを読む</button>';
+      } else if (n < state.era) {
+        html += '<p>時代' + n + '「' + escapeHtml(eraTitle) + '」の全文ログはありません' +
+          '（この記録の仕組みができる前に読み終えた時代は、記録が残っていません）。</p>';
+      } else {
+        html += '<p>時代' + n + '「' + escapeHtml(eraTitle) + '」の全文ログはまだありません' +
+          '（読み終えると、ここから読み返せます）。</p>';
+      }
+    });
     el['record-body'].innerHTML = html;
     el['record-body'].querySelectorAll('[data-trivia]').forEach(function (b) {
       b.addEventListener('click', function () {
         el['modal-record'].classList.remove('open');
         showTrivia(b.getAttribute('data-trivia'));
+      });
+    });
+    el['record-body'].querySelectorAll('[data-fulllog]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        el['modal-record'].classList.remove('open');
+        showFullLog(parseInt(b.getAttribute('data-fulllog'), 10));
       });
     });
     el['modal-record'].classList.add('open');
@@ -454,6 +570,7 @@
       scenario = scenarios[1] || scenario;
       state = E.createState(scenario.start);
       logLines = []; lastLogKey = '';
+      E.logResetCurrent(logStore); saveLogStore(); // 進行中の全文ログは破棄（確定済みは残す）
       save();
       el['modal-transfer'].classList.remove('open');
       renderParams(null);
@@ -471,6 +588,7 @@
     state = res.state;
     syncScenarioToState(); // 読み込んだセーブの時代にシナリオを合わせる
     logLines = []; lastLogKey = '';
+    E.logResetCurrent(logStore); saveLogStore(); // 進行中の全文ログは破棄（確定済みは残す）
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {}
     el['modal-transfer'].classList.remove('open');
     renderParams(null);
@@ -482,6 +600,7 @@
   /* ---- 初期化 ---- */
   function init() {
     triviaStore = loadTriviaStore();
+    logStore = loadLogStore();
     // 幕間トリビアは本体とは別に読み込む（失敗してもゲームは続行する）
     TRIVIA_FILES.forEach(function (url) {
       fetch(url)
@@ -501,6 +620,7 @@
         json.scenes.forEach(function (sc) { scenes[sc.id] = sc; });
       });
       if (!scenarios[1]) throw new Error('scenario load failed');
+      buildAfterNamingKeys(); // 命名より後ろの場面の一覧（話者名の切り替え用）
       scenario = scenarios[1];
       var loaded = load();
       state = loaded || E.createState(scenario.start);
@@ -564,6 +684,7 @@
       scenario = scenarios[1] || scenario; // 最初から＝時代1から
       state = E.createState(scenario.start);
       logLines = []; lastLogKey = '';
+      E.logResetCurrent(logStore); saveLogStore(); // 進行中の全文ログは破棄（確定済みは残す）
       save();
       renderParams(null);
       gotoScene(scenario.start);

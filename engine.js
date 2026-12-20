@@ -8,7 +8,14 @@
   var SAVE_VERSION = 2;          // セーブ形式の版番号（版1＝試作は引き継がない。下の migrateSave を参照）
   var EXPORT_PREFIX = 'AIBOU1:'; // セーブ移行コードの接頭辞（形式の識別子。版の判定は中身の version で行う）
   var FUNDS_LOW = 15;            // これ未満でAIがトークン不足（省エネ文体）になる
-  var ERA_BUDGET_FLOOR = 20;     // 時代の切り替わりで補充される資金の下限（新時代の開始予算）
+  var ERA_BUDGET_FLOOR = 20;     // 時代の切り替わりで補充される資金の下限（既定値）
+  /* 時代ごとの補充下限。根拠は各時代の最大支出ルート（全コストを選ぶ経路の累計）＋余裕2で、
+   * 時代2は era2-engine-integration-check.md、時代3は era3-inherited-params-check.md に記録。
+   * 時代3の最大支出は、トークン割引（下記）を適用した後の値で計算している。 */
+  var ERA_BUDGET_FLOORS = { 2: 20, 3: 27 };
+  /* 時代3 第8話で定着する「AIの利用料（消費トークン）の恒久低下」を表すフラグ名。
+   * e3_08_01 の setFlags で立ち、以後の資金コストに割引がかかり続ける（時代4以降も）。 */
+  var TOKEN_DISCOUNT_FLAG = 'token_discount';
 
   function defaultParams() {
     return { tech: 10, funds: 30, resources: 10 };
@@ -29,9 +36,40 @@
     };
   }
 
-  /* 選択肢の効果を適用する。パラメータは0未満にならない（詰み回避の下限）。 */
+  /* トークン割引が効いているか（時代3 第8話の該当箇所を通過したか）。
+   * フラグが無いセーブ（この仕組みより前の版のセーブ含む）では常に false
+   * （「なければ初期値」の流儀。SAVE_VERSION は上げない）。 */
+  function hasTokenDiscount(state) {
+    return !!(state && state.flags && state.flags[TOKEN_DISCOUNT_FLAG] === true);
+  }
+
+  /* 資金コストへの割引：半額・切り上げ（最低でも1は払う）。
+   * 成本は -1〜-4 の小さい整数が中心で、割合の割引（例：2割）では丸めで
+   * 割引が消えてしまう場面が出るため、この形にした。獲得（プラス）にはかけない。 */
+  function discountFundsCost(cost) {
+    if (typeof cost !== 'number' || cost >= 0) return cost;
+    return -Math.ceil(-cost / 2);
+  }
+
+  /* 実際に適用される効果を返す。トークン割引が効いていれば資金コストだけを
+   * 割り引いた写しを返し、元の effects（シナリオデータ）は書き換えない。
+   * 割引が無い・関係ない場合は元のオブジェクトをそのまま返す。
+   * 表示側（game.js の effectHint）も同じ関数で数字を出すため、
+   * 「表示されるコスト」と「実際に引かれるコスト」は常に一致する。 */
+  function effectiveEffects(state, effects) {
+    if (!effects || typeof effects.funds !== 'number' || effects.funds >= 0) return effects;
+    if (!hasTokenDiscount(state)) return effects;
+    var out = {};
+    Object.keys(effects).forEach(function (k) { out[k] = effects[k]; });
+    out.funds = discountFundsCost(effects.funds);
+    return out;
+  }
+
+  /* 選択肢の効果を適用する。パラメータは0未満にならない（詰み回避の下限）。
+   * 資金コストにはトークン割引（effectiveEffects）が先にかかる。 */
   function applyEffects(state, effects) {
     if (!effects) return state;
+    effects = effectiveEffects(state, effects);
     ['tech', 'funds', 'resources'].forEach(function (k) {
       if (typeof effects[k] === 'number') {
         state.params[k] = Math.max(0, state.params[k] + effects[k]);
@@ -88,12 +126,64 @@
     return rec;
   }
 
+  /* プレイヤーがAIへ正式に付けた名前（kind: 'name' の最新の記録）。
+   * 時代1の愛称（kind: 'nickname'）は対象にしない。まだ無ければ null。 */
+  function getAiName(state) {
+    if (!state || !Array.isArray(state.names)) return null;
+    for (var i = state.names.length - 1; i >= 0; i--) {
+      if (state.names[i].kind === 'name' && typeof state.names[i].name === 'string' && state.names[i].name) {
+        return state.names[i].name;
+      }
+    }
+    return null;
+  }
+
+  /* シナリオの中で、正式な命名場面（type: 'naming' かつ kind: 'name'）より
+   * 後ろにある場面IDの集合を返す（命名場面そのものは含めない）。
+   * 命名場面が無いシナリオでは空集合。時代1の愛称（kind: 'nickname'）では
+   * 切り替えないため、対象にしない。
+   * 戻り値： {場面ID: true} のオブジェクト。 */
+  function scenesAfterNaming(scenario) {
+    var out = {};
+    if (!scenario || !Array.isArray(scenario.scenes)) return out;
+    var byId = {};
+    scenario.scenes.forEach(function (sc) { byId[sc.id] = sc; });
+    scenario.scenes.forEach(function (sc) {
+      if (sc.type !== 'naming' || sc.kind !== 'name') return;
+      (function walk(id) {
+        if (!id || out[id]) return;
+        var n = byId[id];
+        if (!n) return;
+        out[id] = true;
+        if (n.next) walk(n.next);
+        (n.choices || []).forEach(function (c) { walk(c.next); });
+      })(sc.next);
+    });
+    return out;
+  }
+
+  /* 話者名の解決。命名より後ろの場面では、本文で「支援」と書かれた行の
+   * 話者を、プレイヤーが選んだ名前で表示する（本人の決定 2026-12-20）。
+   * 命名前・名前がまだ無い・「支援」以外の話者は、そのまま返す。
+   * 表示にも全文ログへの記録にも、呼び出し側はこの解決後の名前を使う。 */
+  function resolveSpeaker(state, who, afterNaming) {
+    if (who !== '支援' || !afterNaming) return who;
+    return getAiName(state) || who;
+  }
+
+  /* その時代への遷移で使う補充下限。時代別の値（ERA_BUDGET_FLOORS）が
+   * 無い時代は既定値 ERA_BUDGET_FLOOR を使う。 */
+  function budgetFloorFor(era) {
+    return (typeof ERA_BUDGET_FLOORS[era] === 'number') ? ERA_BUDGET_FLOORS[era] : ERA_BUDGET_FLOOR;
+  }
+
   /* 時代の切り替わり（遷移）処理。state は作り直さず、そのまま次の時代へ進める。
    * - era／sceneId／checkpoint を次の時代の開始場面へ移す
    * - 次の時代の相棒（人間）を partners へ登録する
-   * - 資金は新時代の開始予算として ERA_BUDGET_FLOOR まで補充する（下限設定方式）。
-   *   時代1を資金0で終えても時代2の全コスト（最大支出ルートの累計18）を払い切れる
-   *   ようにするためで、それ以上貯めてきた場合はそのまま（優位は保たれる）。
+   * - 資金は新時代の開始予算として、その時代の下限（budgetFloorFor）まで
+   *   補充する（下限設定方式）。時代1を資金0で終えても時代2の全コスト
+   *   （最大支出ルートの累計18）を払い切れるようにするためで、それ以上
+   *   貯めてきた場合はそのまま（優位は保たれる）。
    *   補充はこの遷移の瞬間だけ。セーブ読み込み（migrateSave）では行わない。
    */
   function advanceEra(state, nextEra, startSceneId, partnerRole) {
@@ -102,8 +192,9 @@
     state.lineIndex = 0;
     state.checkpoint = startSceneId;
     addPartner(state, nextEra, partnerRole);
-    if (state.params.funds < ERA_BUDGET_FLOOR) {
-      state.params.funds = ERA_BUDGET_FLOOR;
+    var floor = budgetFloorFor(nextEra);
+    if (state.params.funds < floor) {
+      state.params.funds = floor;
     }
     return state;
   }
@@ -228,6 +319,158 @@
   function isTriviaRead(store, id) { return triviaHas(store, 'read', id); }
   function markTriviaRead(store, id) { return triviaSet(store, 'read', id); }
 
+  /* 全文ログストア（時代クリア後に「自分の選んだ道」を読み返すための記録）。
+   * セーブ（SAVE_VERSION 管理の本体）とも幕間トリビアの既読ストアとも別に持つ
+   * 端末内の記録で、セーブ形式・移行コードには一切含めない（セーブを壊さない）。
+   * 形は { done: {era: {era, title, entries, finishedAt}}, current: {era, entries, seen} | null }。
+   * - entries：表示した行 {who, text} と、選んだ選択肢 {choice} を、歩いた順に並べたもの。
+   *   選ばなかった分岐は含めない（プレイヤーが実際に歩いた道だけを記録する）。
+   * - current：進行中の時代の記録。seen は「場面ID:行番号」などのキーで、
+   *   中断・再開（場面の頭から表示し直す）でも同じ行が二重に記録されないようにする。
+   * - done：時代を読み終えた時点で current を確定させたもの。
+   *   同じ時代を再プレイした場合は、完走した時点で最新の完走分に置き換わる。
+   *   再プレイの途中（current の蓄積中）は done に触れないので、
+   *   完走済みの記録が途中の分で消えることはない。
+   */
+  function createLogStore() {
+    return { done: {}, current: null };
+  }
+
+  function sanitizeLogEntry(e) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+    if (typeof e.choice === 'string') return { choice: e.choice };
+    if (typeof e.text === 'string') {
+      return { who: typeof e.who === 'string' ? e.who : '', text: e.text };
+    }
+    return null;
+  }
+
+  function sanitizeLogEntries(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    list.forEach(function (e) {
+      var s = sanitizeLogEntry(e);
+      if (s) out.push(s);
+    });
+    return out;
+  }
+
+  function sanitizeLogSeen(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.keys(raw).forEach(function (k) {
+      if (raw[k] === true) out[k] = true;
+    });
+    return out;
+  }
+
+  function sanitizeLogStore(raw) {
+    var out = createLogStore();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    if (raw.done && typeof raw.done === 'object' && !Array.isArray(raw.done)) {
+      Object.keys(raw.done).forEach(function (key) {
+        var era = Number(key);
+        var d = raw.done[key];
+        if (!isFinite(era) || Math.floor(era) !== era || era < 1) return;
+        if (!d || typeof d !== 'object' || Array.isArray(d)) return;
+        var entries = sanitizeLogEntries(d.entries);
+        if (!entries.length) return;
+        out.done[String(era)] = {
+          era: era,
+          title: typeof d.title === 'string' ? d.title : '',
+          entries: entries,
+          finishedAt: typeof d.finishedAt === 'string' ? d.finishedAt : null
+        };
+      });
+    }
+    var cur = raw.current;
+    if (cur && typeof cur === 'object' && !Array.isArray(cur) &&
+        typeof cur.era === 'number' && isFinite(cur.era) && cur.era >= 1) {
+      out.current = {
+        era: cur.era,
+        entries: sanitizeLogEntries(cur.entries),
+        seen: sanitizeLogSeen(cur.seen)
+      };
+    }
+    return out;
+  }
+
+  /* 進行中の記録を用意する。別の時代の途中記録が残っていたら破棄して始める
+   * （時代の切り替わりでは必ず logFinalizeEra を通るため、通常は起きない。
+   * セーブ読み込み直後などの保険）。 */
+  function logEnsureCurrent(store, era) {
+    if (!store.current || store.current.era !== era) {
+      store.current = { era: era, entries: [], seen: {} };
+    }
+    if (!store.current.seen || typeof store.current.seen !== 'object') store.current.seen = {};
+    if (!Array.isArray(store.current.entries)) store.current.entries = [];
+    return store.current;
+  }
+
+  /* 表示した行を記録する。key（場面ID:行番号）が記録済みなら二重に足さない。 */
+  function logAppendLine(store, era, key, who, text) {
+    if (!store || typeof store !== 'object') return store;
+    if (!store.done || typeof store.done !== 'object') store.done = {};
+    var cur = logEnsureCurrent(store, era);
+    if (key) {
+      if (cur.seen[key]) return store;
+      cur.seen[key] = true;
+    }
+    cur.entries.push({
+      who: typeof who === 'string' ? who : '',
+      text: typeof text === 'string' ? text : ''
+    });
+    return store;
+  }
+
+  /* 選んだ選択肢を記録する。key（場面ID:c番号など）が記録済みなら二重に足さない。 */
+  function logAppendChoice(store, era, key, label) {
+    if (!store || typeof store !== 'object') return store;
+    if (!store.done || typeof store.done !== 'object') store.done = {};
+    var cur = logEnsureCurrent(store, era);
+    if (key) {
+      if (cur.seen[key]) return store;
+      cur.seen[key] = true;
+    }
+    cur.entries.push({ choice: typeof label === 'string' ? label : '' });
+    return store;
+  }
+
+  /* 時代を読み終えたので、進行中の記録を確定させる。
+   * 同じ時代の確定済み記録があれば置き換える（再プレイの完走分が最新になる）。
+   * 対象の時代の途中記録が無い・空の場合は何もしない（冪等：締めの処理が
+   * 重なって呼ばれても、確定済みの記録を消したりはしない）。 */
+  function logFinalizeEra(store, era, title) {
+    if (!store || typeof store !== 'object') return store;
+    var cur = store.current;
+    if (!cur || cur.era !== era) return store;
+    if (Array.isArray(cur.entries) && cur.entries.length) {
+      if (!store.done || typeof store.done !== 'object') store.done = {};
+      store.done[String(era)] = {
+        era: era,
+        title: typeof title === 'string' ? title : '',
+        entries: cur.entries,
+        finishedAt: new Date().toISOString()
+      };
+    }
+    store.current = null;
+    return store;
+  }
+
+  /* 進行中の記録だけを破棄する（最初から・セーブ読み込みのとき）。
+   * 確定済みの記録（done）は残す。 */
+  function logResetCurrent(store) {
+    if (!store || typeof store !== 'object') return store;
+    store.current = null;
+    return store;
+  }
+
+  function getEraLog(store, era) {
+    if (!store || typeof store !== 'object' || !store.done) return null;
+    return store.done[String(era)] || null;
+  }
+  function hasEraLog(store, era) { return !!getEraLog(store, era); }
+
   /* セーブ移行：文字列コード化（Base64。ブラウザ/Node両対応） */
   function serializeExport(state) {
     var json = JSON.stringify(state);
@@ -269,6 +512,12 @@
     EXPORT_PREFIX: EXPORT_PREFIX,
     FUNDS_LOW: FUNDS_LOW,
     ERA_BUDGET_FLOOR: ERA_BUDGET_FLOOR,
+    ERA_BUDGET_FLOORS: ERA_BUDGET_FLOORS,
+    TOKEN_DISCOUNT_FLAG: TOKEN_DISCOUNT_FLAG,
+    budgetFloorFor: budgetFloorFor,
+    hasTokenDiscount: hasTokenDiscount,
+    discountFundsCost: discountFundsCost,
+    effectiveEffects: effectiveEffects,
     createState: createState,
     advanceEra: advanceEra,
     applyEffects: applyEffects,
@@ -277,6 +526,9 @@
     normalizeName: normalizeName,
     checkReunion: checkReunion,
     addName: addName,
+    getAiName: getAiName,
+    scenesAfterNaming: scenesAfterNaming,
+    resolveSpeaker: resolveSpeaker,
     addPartner: addPartner,
     migrateSave: migrateSave,
     serializeExport: serializeExport,
@@ -288,7 +540,15 @@
     isTriviaPresented: isTriviaPresented,
     markTriviaPresented: markTriviaPresented,
     isTriviaRead: isTriviaRead,
-    markTriviaRead: markTriviaRead
+    markTriviaRead: markTriviaRead,
+    createLogStore: createLogStore,
+    sanitizeLogStore: sanitizeLogStore,
+    logAppendLine: logAppendLine,
+    logAppendChoice: logAppendChoice,
+    logFinalizeEra: logFinalizeEra,
+    logResetCurrent: logResetCurrent,
+    getEraLog: getEraLog,
+    hasEraLog: hasEraLog
   };
 
   if (typeof module !== 'undefined' && module.exports) {
