@@ -199,6 +199,37 @@
     return state;
   }
 
+  /* 読み終えた時代の「読み直し」開始。時代選択（開拓記録）から使う。
+   * パラメータは、その時代の開始条件で組み直す：
+   * - 時代1は既定値（createState と同じ）から始める
+   * - 時代2以降は今の数字を引き継ぎ、資金だけ遷移時と同じ下限トップアップ
+   *   （budgetFloorFor）を行う。貯めた分の優位はそのまま保たれる
+   * 進行中のフラグは持ち越さない（トークン割引など、その時代の途中で立つ
+   * ものは、読み直しでも該当箇所で改めて立つ）。名前と相棒の記録は、
+   * その時代より前の時代の分だけ残し、対象の時代以降の分は読み直しの
+   * 進行で作り直す（全文ログの「最新の完走分に置き換え」と同じ考え方。
+   * 読み終えた記録・トリビア・全文ログは別のストアにあるため、ここでは
+   * 一切触れない）。 */
+  function startEraReplay(state, era, startSceneId, partnerRole) {
+    state.era = era;
+    state.sceneId = startSceneId;
+    state.lineIndex = 0;
+    state.checkpoint = startSceneId;
+    if (era <= 1) {
+      state.params = defaultParams();
+    } else {
+      var floor = budgetFloorFor(era);
+      if (state.params.funds < floor) state.params.funds = floor;
+    }
+    state.flags = {};
+    state.names = (Array.isArray(state.names) ? state.names : [])
+      .filter(function (n) { return n.era < era; });
+    state.partners = (Array.isArray(state.partners) ? state.partners : [])
+      .filter(function (p) { return p.era < era; });
+    addPartner(state, era, partnerRole);
+    return state;
+  }
+
   function addPartner(state, era, role) {
     for (var i = 0; i < state.partners.length; i++) {
       if (state.partners[i].era === era) return state.partners[i];
@@ -471,6 +502,62 @@
   }
   function hasEraLog(store, era) { return !!getEraLog(store, era); }
 
+  /* 読み終えた時代の記録ストア（時代選択＝読み直しの解放判定）。
+   * セーブ（SAVE_VERSION 管理の本体）とも、トリビア／全文ログのストアとも
+   * 別に持つ端末内の記録で、セーブ形式・移行コードには一切含めない
+   * （セーブを壊さない）。形は { finished: {時代番号: true} }。
+   * 判定は現在位置ではなく「一度でも読み終えたか」で行うため、
+   * 読み直しの途中で現在位置が巻き戻っても解放は取り消されない。 */
+  function createProgressStore() {
+    return { finished: {} };
+  }
+
+  function sanitizeProgressStore(raw) {
+    var out = createProgressStore();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    var src = raw.finished;
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return out;
+    Object.keys(src).forEach(function (key) {
+      var era = Number(key);
+      if (!isFinite(era) || Math.floor(era) !== era || era < 1) return;
+      if (src[key] === true) out.finished[String(era)] = true;
+    });
+    return out;
+  }
+
+  function isEraFinished(store, era) {
+    return !!(store && store.finished && store.finished[String(era)] === true);
+  }
+
+  function markEraFinished(store, era) {
+    if (!store || typeof store !== 'object') return store;
+    if (!store.finished || typeof store.finished !== 'object') store.finished = {};
+    store.finished[String(era)] = true;
+    return store;
+  }
+
+  function finishedEras(store) {
+    if (!store || !store.finished || typeof store.finished !== 'object') return [];
+    return Object.keys(store.finished)
+      .filter(function (k) { return store.finished[k] === true; })
+      .map(function (k) { return Number(k); })
+      .filter(function (n) { return isFinite(n) && n >= 1; })
+      .sort(function (a, b) { return a - b; });
+  }
+
+  /* 既存セーブからの初期化：そのセーブが到達している時代より前の時代は、
+   * 遷移を経ている以上、読み終えたものとして取り込む（この記録の仕組みが
+   * できる前に進めていた読者のため）。既にある記録は消さない（冪等で、
+   * 読み込みのたびに呼んでも安全）。 */
+  function mergeProgressFromState(store, state) {
+    if (!store || typeof store !== 'object') return store;
+    if (!store.finished || typeof store.finished !== 'object') store.finished = {};
+    if (state && typeof state.era === 'number' && isFinite(state.era)) {
+      for (var e = 1; e < state.era; e++) store.finished[String(e)] = true;
+    }
+    return store;
+  }
+
   /* セーブ移行：文字列コード化（Base64。ブラウザ/Node両対応） */
   function serializeExport(state) {
     var json = JSON.stringify(state);
@@ -520,6 +607,7 @@
     effectiveEffects: effectiveEffects,
     createState: createState,
     advanceEra: advanceEra,
+    startEraReplay: startEraReplay,
     applyEffects: applyEffects,
     isFundsLow: isFundsLow,
     pickAiLine: pickAiLine,
@@ -548,7 +636,13 @@
     logFinalizeEra: logFinalizeEra,
     logResetCurrent: logResetCurrent,
     getEraLog: getEraLog,
-    hasEraLog: hasEraLog
+    hasEraLog: hasEraLog,
+    createProgressStore: createProgressStore,
+    sanitizeProgressStore: sanitizeProgressStore,
+    isEraFinished: isEraFinished,
+    markEraFinished: markEraFinished,
+    finishedEras: finishedEras,
+    mergeProgressFromState: mergeProgressFromState
   };
 
   if (typeof module !== 'undefined' && module.exports) {

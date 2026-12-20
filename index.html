@@ -65,14 +65,22 @@
   footer .btn{flex:1;text-align:center;border-color:var(--line);font-size:14px;min-height:48px;white-space:nowrap;padding-left:6px;padding-right:6px;}
   .modal{position:fixed;inset:0;background:rgba(4,8,16,.72);display:none;align-items:flex-end;justify-content:center;z-index:20;}
   .modal.open{display:flex;}
-  .sheet{background:var(--panel);width:100%;max-width:560px;max-height:86dvh;overflow:auto;
-    border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));}
+  .sheet{background:var(--panel);width:100%;max-width:560px;max-height:86dvh;overflow:hidden;
+    border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;}
   .sheet h2{margin:0 0 10px;font-size:17px;}
   .sheet h3{margin:16px 0 6px;font-size:14px;color:var(--accent);}
   .sheet p,.sheet li{font-size:14px;line-height:1.7;}
   .sheet textarea{width:100%;min-height:90px;background:#0b1220;color:var(--text);
     border:1px solid var(--line);border-radius:10px;padding:10px;font-size:16px;}
   .sheet .btn{margin-top:10px;text-align:center;}
+  /* モーダルの固定ヘッダー：題と閉じるボタンは常時押せる位置に置き、本文だけが下でスクロールする
+     （全文ログなど長い本文でも、閉じるために最後までスクロールしなくてよいように） */
+  .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    flex:none;margin-bottom:10px;}
+  .sheet-head h2{margin:0;}
+  .sheet-head .btn{width:auto;flex:none;margin-top:0;min-height:40px;padding:8px 20px;}
+  .sheet-body{overflow-y:auto;min-height:0;}
   .sheet table{width:100%;border-collapse:collapse;font-size:14px;}
   .sheet td,.sheet th{border-bottom:1px solid var(--line);padding:7px 4px;text-align:left;}
   #update-banner{display:none;background:var(--accent);color:#231a00;padding:10px 14px;
@@ -130,7 +138,11 @@
 
 <div class="modal" id="modal-howto">
   <div class="sheet">
-    <h2>遊び方</h2>
+    <div class="sheet-head">
+      <h2>遊び方</h2>
+      <button class="btn" data-close type="button">閉じる</button>
+    </div>
+    <div class="sheet-body">
     <h3>これはどんな読み物？</h3>
     <p>画面をタップして読み進める、読み物ゲームです。ときどき選択肢が出てくるので、宇宙開拓の方向を選んでください。失敗やゲームオーバーはありません。どの選択肢を選んでも物語は進み、一度進んだ分が消えることもありません。</p>
     <h3>3つの数字</h3>
@@ -140,46 +152,72 @@
     <h3>アプリのように使う</h3>
     <p>ブラウザのメニューから「ホーム画面に追加」すると、アプリのようにアイコンから開けるようになります。一度読み込んだ内容は、オフラインでも読めます。</p>
     <h3>連載について</h3>
-    <p>この物語は連載形式で、時代が順に増えていきます。ひとつの時代を読み終えると、その時代にまつわる豆知識「幕間トリビア」が開きます。開いたトリビアは「開拓記録」からいつでも読み返せます。読み終えた時代は、自分が選んだ道のりの全文（表示された文章と選んだ選択肢）を「全文ログ」として、やはり「開拓記録」から通して読み返せます。</p>
-    <button class="btn" data-close type="button">閉じる</button>
+    <p>この物語は連載形式で、時代が順に増えていきます。ひとつの時代を読み終えると、その時代にまつわる豆知識「幕間トリビア」が開きます。開いたトリビアは「開拓記録」からいつでも読み返せます。読み終えた時代は、自分が選んだ道のりの全文（表示された文章と選んだ選択肢）を「全文ログ」として、やはり「開拓記録」から通して読み返せます。また、読み終えた時代は「開拓記録」の「時代を選ぶ」から、いつでも最初から読み直せます。</p>
+    </div>
   </div>
 </div>
 
 <div class="modal" id="modal-log">
   <div class="sheet">
-    <h2>ログ（読み返し）</h2>
-    <div id="log-body"></div>
-    <button class="btn" data-close type="button">閉じる</button>
+    <div class="sheet-head">
+      <h2>ログ（読み返し）</h2>
+      <button class="btn" data-close type="button">閉じる</button>
+    </div>
+    <div class="sheet-body" id="log-body"></div>
   </div>
 </div>
 
 <div class="modal" id="modal-record">
   <div class="sheet">
-    <h2>開拓記録</h2>
-    <div id="record-body"></div>
-    <button class="btn" data-close type="button">閉じる</button>
+    <div class="sheet-head">
+      <h2>開拓記録</h2>
+      <button class="btn" data-close type="button">閉じる</button>
+    </div>
+    <div class="sheet-body" id="record-body"></div>
   </div>
 </div>
 
 <div class="modal" id="modal-trivia">
   <div class="sheet">
-    <h2 id="trivia-title">幕間トリビア</h2>
-    <div id="trivia-body"></div>
-    <button class="btn" data-close type="button">閉じる</button>
+    <div class="sheet-head">
+      <h2 id="trivia-title">幕間トリビア</h2>
+      <button class="btn" data-close type="button">閉じる</button>
+    </div>
+    <div class="sheet-body" id="trivia-body"></div>
   </div>
 </div>
 
 <div class="modal" id="modal-fulllog">
   <div class="sheet">
-    <h2 id="fulllog-title">全文ログ</h2>
-    <div id="fulllog-body"></div>
-    <button class="btn" data-close type="button">閉じる</button>
+    <div class="sheet-head">
+      <h2 id="fulllog-title">全文ログ</h2>
+      <button class="btn" data-close type="button">閉じる</button>
+    </div>
+    <div class="sheet-body" id="fulllog-body"></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-era-confirm">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2>読み直しの確認</h2>
+      <button class="btn" data-close type="button">閉じる</button>
+    </div>
+    <div class="sheet-body">
+      <p id="era-confirm-text"></p>
+      <button class="btn" id="btn-era-confirm-yes" type="button">読み直す</button>
+      <button class="btn" data-close type="button">やめる</button>
+    </div>
   </div>
 </div>
 
 <div class="modal" id="modal-transfer">
   <div class="sheet">
-    <h2>セーブ移行</h2>
+    <div class="sheet-head">
+      <h2>セーブ移行</h2>
+      <button class="btn" data-close type="button">閉じる</button>
+    </div>
+    <div class="sheet-body">
     <p>セーブはこの端末の中だけに保存されています。別の端末へ移すときは、ここから書き出してください。</p>
     <h3>書き出し</h3>
     <button class="btn" id="btn-export-file" type="button">ファイルで書き出す</button>
@@ -191,7 +229,7 @@
     <button class="btn" id="btn-import-file" type="button">ファイルから読み込む</button>
     <input id="import-file" type="file" accept=".json,application/json" style="display:none">
     <p id="transfer-msg"></p>
-    <button class="btn" data-close type="button">閉じる</button>
+    </div>
   </div>
 </div>
 

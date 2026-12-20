@@ -11,6 +11,10 @@
   /* 全文ログ（時代クリア後に自分の選んだ道を読み返す記録）も、セーブとは別の
    * キーで持つ端末内の記録。セーブ形式（版2）・移行コードには含めない。 */
   var LOG_KEY = 'aibou-log-v1';
+  /* 読み終えた時代の記録（時代選択＝読み直しの解放判定）も、セーブとは別の
+   * キーで持つ端末内の記録。現在位置ではなく「一度でも読み終えたか」で判定し、
+   * セーブ形式（版2）・移行コードには含めない。 */
+  var PROGRESS_KEY = 'aibou-progress-v1';
   var TRIVIA_FILES = ['scenario/trivia1.json', 'scenario/trivia2.json', 'scenario/trivia3.json']; // scenario/ 配下＝SWのネットワーク優先の対象
   var SCENARIO_FILES = ['scenario/era1.json', 'scenario/era2.json', 'scenario/era3.json']; // 時代ごとのシナリオ（連載で増える）
 
@@ -25,6 +29,8 @@
   var triviaList = []; // 読み込めた幕間トリビアのデータ
   var triviaStore = E.createTriviaStore();
   var logStore = E.createLogStore(); // 全文ログ（自分の選んだ道の記録）
+  var progressStore = E.createProgressStore(); // 読み終えた時代の記録（時代選択の解放判定）
+  var pendingReplayEra = null; // 読み直しの確認モーダルで対象になっている時代
   var pendingInterlude = null; // 案内表示中のトリビア
   var endNoticeShown = false; // 最終場面のシステム案内をこの場面訪問で出したか
 
@@ -37,6 +43,7 @@
    'modal-trivia', 'trivia-title', 'trivia-body',
    'modal-fulllog', 'fulllog-title', 'fulllog-body',
    'modal-record', 'modal-transfer', 'record-body', 'modal-log', 'log-body',
+   'modal-era-confirm', 'era-confirm-text', 'btn-era-confirm-yes',
    'modal-howto',
    'btn-record', 'btn-transfer', 'btn-restart', 'btn-log', 'btn-howto',
    'btn-export-file', 'btn-export-code', 'export-code',
@@ -144,6 +151,17 @@
   }
   function saveLogStore() {
     try { localStorage.setItem(LOG_KEY, JSON.stringify(logStore)); } catch (e) {}
+  }
+  /* ---- 読み終えた時代の記録ストア（セーブとは別キー。壊れていたら初期化して続行） ---- */
+  function loadProgressStore() {
+    var raw = null;
+    try { raw = localStorage.getItem(PROGRESS_KEY); } catch (e) {}
+    if (!raw) return E.createProgressStore();
+    try { return E.sanitizeProgressStore(JSON.parse(raw)); }
+    catch (e) { return E.createProgressStore(); }
+  }
+  function saveProgressStore() {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progressStore)); } catch (e) {}
   }
   /* 場面ID（e1_05_02 形式）から時代番号を導出する（updatePosition と同じ流儀） */
   function eraOfScene(id) {
@@ -313,6 +331,10 @@
     // （再プレイの完走では最新の完走分に置き換わる。logFinalizeEra は冪等）
     E.logFinalizeEra(logStore, eraOfScene(sc.id), scenario.title);
     saveLogStore();
+    // 読み終えた記録も残す（時代選択＝読み直しの解放判定。現在位置ではなく
+    // 「一度でも読み終えたか」で持つため、読み直しで巻き戻っても消えない）
+    E.markEraFinished(progressStore, eraOfScene(sc.id));
+    saveProgressStore();
     showSysNote();
     var tr = triviaForScene(sc.id);
     if (tr) {
@@ -347,6 +369,8 @@
     // （通常は最終場面で確定済みで、これは保険。logFinalizeEra は冪等）
     E.logFinalizeEra(logStore, state.era, scenario.title);
     saveLogStore();
+    E.markEraFinished(progressStore, state.era); // 読み終えた記録も同様に保険で残す
+    saveProgressStore();
     E.advanceEra(state, next.era, next.start, next.partnerRole);
     scenario = next;
     el['era-next'].style.display = 'none';
@@ -509,6 +533,27 @@
       });
       html += '</table>';
     }
+    /* 時代を選ぶ：読み終えた時代は、ここから最初から読み直せる。
+     * 判定は「一度でも読み終えたか」（progressStore）で行い、現在位置では
+     * 行わない。まだ到達していない時代は選べない旨を出す。 */
+    var eraNums = Object.keys(scenarios).map(function (k) { return parseInt(k, 10); })
+      .sort(function (a, b) { return a - b; });
+    html += '<h3>時代を選ぶ</h3>';
+    eraNums.forEach(function (n) {
+      var eraTitle = scenarios[n].title;
+      if (E.isEraFinished(progressStore, n)) {
+        html += '<button class="btn" data-replay="' + n + '" type="button">' +
+          '時代' + n + '「' + escapeHtml(eraTitle) + '」を読み直す</button>';
+        if (n === state.era) {
+          html += '<p>時代' + n + 'は、いま読んでいる時代です。読み直すと、この時代の最初からになります。</p>';
+        }
+      } else if (n === state.era) {
+        html += '<p>時代' + n + '「' + escapeHtml(eraTitle) + '」は、いま読んでいる時代です' +
+          '（読み終えると、ここから読み直せるようになります）。</p>';
+      } else {
+        html += '<p>時代' + n + '「' + escapeHtml(eraTitle) + '」には、まだ到達していません。</p>';
+      }
+    });
     /* 幕間トリビア：解放済みのものだけ、読み返しの入り口を出す */
     var unlockedTrivia = triviaList.filter(function (t) { return E.isTriviaUnlocked(triviaStore, t.id); });
     if (unlockedTrivia.length) {
@@ -523,8 +568,6 @@
      * 記録が無い時代は、その旨が分かる表示にする（この仕組みができる前に
      * 読み終えた時代は、記録が残っていないのが仕様として正しい）。 */
     html += '<h3>全文ログ（自分の選んだ道）</h3>';
-    var eraNums = Object.keys(scenarios).map(function (k) { return parseInt(k, 10); })
-      .sort(function (a, b) { return a - b; });
     eraNums.forEach(function (n) {
       var entry = E.getEraLog(logStore, n);
       var eraTitle = scenarios[n].title;
@@ -552,7 +595,42 @@
         showFullLog(parseInt(b.getAttribute('data-fulllog'), 10));
       });
     });
+    el['record-body'].querySelectorAll('[data-replay]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var era = parseInt(b.getAttribute('data-replay'), 10);
+        el['modal-record'].classList.remove('open');
+        openEraConfirm(era);
+      });
+    });
     el['modal-record'].classList.add('open');
+  }
+
+  /* ---- 時代の読み直し ---- */
+  /* 読み直しの開始前に確認を挟む：進行中の位置は置き換わるが、
+   * 読み終えた記録・トリビア・全文ログは残ることを先に伝える。 */
+  function openEraConfirm(era) {
+    var target = scenarios[era];
+    if (!target || !E.isEraFinished(progressStore, era)) return;
+    pendingReplayEra = era;
+    el['era-confirm-text'].textContent =
+      '時代' + era + '「' + target.title + '」を、最初から読み直します。' +
+      'いま読んでいる途中の進行位置（時代' + state.era + '）は、読み直しに置き換わります。' +
+      '読み終えた時代の記録・幕間トリビア・全文ログは、そのまま残ります。';
+    el['modal-era-confirm'].classList.add('open');
+  }
+
+  /* 読み直しの開始：選んだ時代の最初の場面から、その時代の開始条件で始める
+   * （パラメータの組み直しは engine.js の startEraReplay。命名も再プレイとして
+   * 扱われ、選んだ名前は新しい記録になる）。 */
+  function startEraReplay(era) {
+    var target = scenarios[era];
+    if (!target) return;
+    E.logResetCurrent(logStore); saveLogStore(); // 進行中の全文ログは破棄（確定済みは残す）
+    E.startEraReplay(state, era, target.start, target.partnerRole);
+    scenario = target;
+    logLines = []; lastLogKey = '';
+    renderParams(null);
+    gotoScene(target.start);
   }
 
   /* ---- セーブ移行 ---- */
@@ -601,6 +679,7 @@
   function init() {
     triviaStore = loadTriviaStore();
     logStore = loadLogStore();
+    progressStore = loadProgressStore();
     // 幕間トリビアは本体とは別に読み込む（失敗してもゲームは続行する）
     TRIVIA_FILES.forEach(function (url) {
       fetch(url)
@@ -627,6 +706,10 @@
       syncScenarioToState(); // セーブが属する時代のシナリオで始める（時代2の途中のセーブを時代1へ戻さない）
       if (!sceneById(state.sceneId)) state.sceneId = state.checkpoint || scenario.start;
       if (!sceneById(state.sceneId)) state.sceneId = scenario.start;
+      // 読み終えた記録の初期化：この仕組みより前に進めていたセーブでは、
+      // 到達済みの時代を読み終えたものとして取り込む（既存の記録は消さない）
+      E.mergeProgressFromState(progressStore, state);
+      saveProgressStore();
       renderParams(null);
       gotoScene(state.sceneId);
     }).catch(function () {
@@ -665,6 +748,15 @@
     el['btn-era-next'].addEventListener('click', function (ev) {
       ev.stopPropagation();
       advanceToNextEra();
+    });
+    el['btn-era-confirm-yes'].addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      el['modal-era-confirm'].classList.remove('open');
+      if (pendingReplayEra !== null) {
+        var era = pendingReplayEra;
+        pendingReplayEra = null;
+        startEraReplay(era);
+      }
     });
     el['naming-free-btn'].addEventListener('click', function (ev) {
       ev.stopPropagation();
