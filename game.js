@@ -554,8 +554,11 @@
         html += '<p>時代' + n + '「' + escapeHtml(eraTitle) + '」には、まだ到達していません。</p>';
       }
     });
-    /* 幕間トリビア：解放済みのものだけ、読み返しの入り口を出す */
-    var unlockedTrivia = triviaList.filter(function (t) { return E.isTriviaUnlocked(triviaStore, t.id); });
+    /* 幕間トリビア：解放済みのものだけ、読み返しの入り口を出す。
+     * triviaList は読み込み完了順に積まれるため、表示時に回数の昇順へ
+     * 並べ替える（ストア側の並びには依存しない）。 */
+    var unlockedTrivia = triviaList.filter(function (t) { return E.isTriviaUnlocked(triviaStore, t.id); })
+      .sort(function (a, b) { return a.no - b.no; });
     if (unlockedTrivia.length) {
       html += '<h3>幕間トリビア</h3>';
       unlockedTrivia.forEach(function (t) {

@@ -221,7 +221,7 @@ check('game.js はログ無し時代の旨を開拓記録に出す',
   gameSrc.includes('の全文ログはありません') && gameSrc.includes('の全文ログはまだありません'));
 check('index.html に全文ログ用モーダルがある',
   htmlSrc.includes('id="modal-fulllog"') && htmlSrc.includes('id="fulllog-title"') && htmlSrc.includes('id="fulllog-body"'));
-check('sw.js の CACHE_VERSION は aibou-v32', swSrc.includes("CACHE_VERSION = 'aibou-v32'"));
+check('sw.js の CACHE_VERSION は aibou-v33', swSrc.includes("CACHE_VERSION = 'aibou-v33'"));
 
 console.log('\n結果: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
