@@ -31,7 +31,7 @@
   .param .v{font-size:20px;font-weight:700;line-height:1.2;transition:transform .15s,color .15s;}
   .param .v.changed{color:var(--accent);transform:scale(1.18);}
   .param.low .v{color:#ff8a7a;}
-  #stage{flex:1;display:flex;flex-direction:column;cursor:pointer;user-select:none;}
+  #stage{flex:1;display:flex;flex-direction:column;cursor:pointer;user-select:none;touch-action:manipulation;}
   #art{margin:0 14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;
     overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;}
   #art svg{width:100%;height:100%;display:block;}
@@ -43,7 +43,7 @@
   #choices{padding:8px 14px 0;display:none;flex-direction:column;gap:10px;}
   button.choice, .btn{display:block;width:100%;min-height:52px;padding:13px 14px;font-size:16px;
     background:var(--panel);color:var(--text);border:1px solid var(--accent);border-radius:12px;
-    text-align:left;cursor:pointer;}
+    text-align:left;cursor:pointer;touch-action:manipulation;}
   button.choice small{display:block;color:var(--muted);font-size:12px;margin-top:3px;}
   button.choice .rec{color:var(--accent);font-size:12px;font-weight:700;}
   #interlude{padding:8px 14px 0;display:none;flex-direction:column;gap:10px;}
@@ -76,7 +76,7 @@
   .sheet table{width:100%;border-collapse:collapse;font-size:14px;}
   .sheet td,.sheet th{border-bottom:1px solid var(--line);padding:7px 4px;text-align:left;}
   #update-banner{display:none;background:var(--accent);color:#231a00;padding:10px 14px;
-    font-size:14px;font-weight:700;text-align:center;cursor:pointer;}
+    font-size:14px;font-weight:700;text-align:center;cursor:pointer;touch-action:manipulation;}
 </style>
 </head>
 <body>

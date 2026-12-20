@@ -634,6 +634,8 @@
     });
 
     el.stage.addEventListener('click', function () { advance(); });
+    // ダブルタップズーム対策の補助：ステージ上の dblclick 既定動作を抑える（CSS の touch-action と併用）
+    el.stage.addEventListener('dblclick', function (ev) { ev.preventDefault(); });
     // キーボードでも場面送りできるようにする（Space／Enter／→／↓）
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== ' ' && ev.key !== 'Enter' && ev.key !== 'ArrowRight' && ev.key !== 'ArrowDown') return;
