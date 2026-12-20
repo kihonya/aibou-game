@@ -734,6 +734,7 @@
     if (!('serviceWorker' in navigator)) return;
     var hadController = !!navigator.serviceWorker.controller;
     var refreshing = false;
+    var pendingWorker = null; // バナー表示時点の待機ワーカー（タップまでに差し替わることがある）
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (!hadController) return; // 初回登録時の claim では再読み込みしない
       if (refreshing) return;
@@ -742,8 +743,25 @@
     });
     navigator.serviceWorker.register('sw.js').then(function (reg) {
       function showBanner(worker) {
+        pendingWorker = worker;
         el['update-banner'].style.display = 'block';
-        el['update-banner'].onclick = function () { worker.postMessage({ type: 'SKIP_WAITING' }); };
+        el['update-banner'].onclick = function () {
+          // 表示時のワーカーは、その後の新版で redundant（失効）になっていることがある。
+          // redundant なワーカーへの postMessage は黙って捨てられ、タップが無反応になるため、
+          // タップ時点の最新の待機ワーカーへ送り直す
+          if (pendingWorker) pendingWorker.postMessage({ type: 'SKIP_WAITING' });
+          if (navigator.serviceWorker.getRegistration) {
+            navigator.serviceWorker.getRegistration().then(function (reg2) {
+              if (reg2 && reg2.waiting && reg2.waiting !== pendingWorker) {
+                pendingWorker = reg2.waiting;
+                reg2.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+            }).catch(function () {});
+          }
+          // それでも切り替わらなければ、再読み込みで登録から立て直す
+          // （再読み込み後の登録で待機ワーカーが拾い直され、バナーが正しく結び直される）
+          setTimeout(function () { if (!refreshing) window.location.reload(); }, 1500);
+        };
       }
       function watch(worker) {
         if (!worker) return;
@@ -757,10 +775,23 @@
       if (reg.waiting && navigator.serviceWorker.controller) showBanner(reg.waiting);
       if (reg.waiting) watch(reg.waiting);
       reg.addEventListener('updatefound', function () { watch(reg.installing); });
-      // ページが再び表示されたときに新版を確認する
+      // ページが再び表示されたときに新版を確認する。
+      // チェック後に待機中の新版がいればバナーを結び直すこと。チェックだけだと、
+      // 裏で入った新版にバナーが結ばれず（または古いワーカーに結ばれたままになり）、
+      // バナーが出ない・タップが無反応になる
+      function checkUpdate() {
+        var p;
+        try { p = reg.update(); } catch (e) { return; }
+        if (p && typeof p.then === 'function') {
+          p.then(function () {
+            if (reg.waiting && navigator.serviceWorker.controller) showBanner(reg.waiting);
+          }).catch(function () {});
+        }
+      }
       document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState === 'visible') reg.update();
+        if (document.visibilityState === 'visible') checkUpdate();
       });
+      window.addEventListener('focus', checkUpdate);
     }).catch(function () { /* SW不可環境でもゲームは動く */ });
   }
 
