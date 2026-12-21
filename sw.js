@@ -5,7 +5,7 @@
  * 稼働中のキャッシュへ裏で個別に上書き（stale-while-revalidate の put）はしない。
  * ファイル単位で古い版と新しい版が混ざるのを防ぐためである（企画書10節）。
  */
-var CACHE_VERSION = 'aibou-v34';
+var CACHE_VERSION = 'aibou-v35';
 var CORE_FILES = [
   './',
   './index.html',
@@ -259,6 +259,10 @@ self.addEventListener('message', function (event) {
 self.addEventListener('fetch', function (event) {
   var url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // 例外：ga.js（アクセス解析の任意読み込み）は SW を介さない。
+  // 本番環境にだけ置くファイルで、配布先など無い環境での 404 応答を
+  // キャッシュに残したり、入口ページへの差し替えで誤動作させたりしないため。
+  if (url.pathname.slice(-6) === '/ga.js') return;
   // 例外：シナリオデータ（scenario/ 配下）はネットワーク優先にする。
   // 連載の更新はシナリオの差し替えが中心で、鉄則（場面IDを変えない・消さない、
   // 追加のみ）により旧エンジンと新シナリオの混在でも壊れない設計のため、

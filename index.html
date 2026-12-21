@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
+<script>
+  // アクセス解析（任意）：同階層に ga.js が置かれている環境でのみ読み込む。
+  // ga.js は配布物に含まれないため、無い環境では読み込みに失敗しても
+  // 静かに何もせず、ゲーム本体の動作には影響しない。
+  (function () {
+    var s = document.createElement('script');
+    s.async = true;
+    s.src = 'ga.js';
+    s.onerror = function () { /* ga.js が無い環境では計測しない */ };
+    document.head.appendChild(s);
+  })();
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101828">
