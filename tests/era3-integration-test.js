@@ -332,7 +332,7 @@ check('game.js が命名後の場面一覧（buildAfterNamingKeys）を作る', 
 }
 
 /* ---- 接続の配線（ソースレベルの確認） ---- */
-check('sw.js の CACHE_VERSION が aibou-v37 に上がっている', swSrc.includes("CACHE_VERSION = 'aibou-v37'"));
+check('sw.js の CACHE_VERSION が aibou-v39 に上がっている', swSrc.includes("CACHE_VERSION = 'aibou-v39'"));
 check('sw.js の事前キャッシュに era3／trivia3 が含まれる',
   swSrc.includes("'./scenario/era3.json'") && swSrc.includes("'./scenario/trivia3.json'"));
 
