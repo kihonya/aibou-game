@@ -208,7 +208,7 @@ check('時代1の最終場面は e1_10_07（type:end）', scenes1.e1_10_07 && sc
 }
 
 /* ---- 接続の配線（ソースレベルの確認） ---- */
-check('sw.js の CACHE_VERSION が aibou-v42 に上がっている', swSrc.includes("CACHE_VERSION = 'aibou-v42'"));
+check('sw.js の CACHE_VERSION が aibou-v43 に上がっている', swSrc.includes("CACHE_VERSION = 'aibou-v43'"));
 check('sw.js の事前キャッシュに era2／trivia2 が含まれる',
   swSrc.includes("'./scenario/era2.json'") && swSrc.includes("'./scenario/trivia2.json'"));
 check('index.html に時代遷移の導線（era-next）がある',
