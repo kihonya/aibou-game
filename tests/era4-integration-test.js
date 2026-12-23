@@ -253,7 +253,7 @@ check('game.js の時代選択は読み込んだシナリオ一覧から時代�
 }
 
 /* ---- 接続の配線（ソースレベルの確認） ---- */
-check('sw.js の CACHE_VERSION が aibou-v48 に上がっている', swSrc.includes("CACHE_VERSION = 'aibou-v48'"));
+check('sw.js の CACHE_VERSION が aibou-v49 に上がっている', swSrc.includes("CACHE_VERSION = 'aibou-v49'"));
 check('sw.js の事前キャッシュに era4／trivia4 が含まれる',
   swSrc.includes("'./scenario/era4.json'") && swSrc.includes("'./scenario/trivia4.json'"));
 
