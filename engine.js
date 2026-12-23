@@ -12,7 +12,7 @@
   /* 時代ごとの補充下限。根拠は各時代の最大支出ルート（全コストを選ぶ経路の累計）＋余裕2で、
    * 時代2は era2-engine-integration-check.md、時代3は era3-inherited-params-check.md に記録。
    * 時代3の最大支出は、トークン割引（下記）を適用した後の値で計算している。 */
-  var ERA_BUDGET_FLOORS = { 2: 20, 3: 27 };
+  var ERA_BUDGET_FLOORS = { 2: 20, 3: 27, 4: 36 };
   /* 時代3 第8話で定着する「AIの利用料（消費トークン）の恒久低下」を表すフラグ名。
    * e3_08_01 の setFlags で立ち、以後の資金コストに割引がかかり続ける（時代4以降も）。 */
   var TOKEN_DISCOUNT_FLAG = 'token_discount';

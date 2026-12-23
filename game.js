@@ -15,8 +15,8 @@
    * キーで持つ端末内の記録。現在位置ではなく「一度でも読み終えたか」で判定し、
    * セーブ形式（版2）・移行コードには含めない。 */
   var PROGRESS_KEY = 'aibou-progress-v1';
-  var TRIVIA_FILES = ['scenario/trivia1.json', 'scenario/trivia2.json', 'scenario/trivia3.json']; // scenario/ 配下＝SWのネットワーク優先の対象
-  var SCENARIO_FILES = ['scenario/era1.json', 'scenario/era2.json', 'scenario/era3.json']; // 時代ごとのシナリオ（連載で増える）
+  var TRIVIA_FILES = ['scenario/trivia1.json', 'scenario/trivia2.json', 'scenario/trivia3.json', 'scenario/trivia4.json']; // scenario/ 配下＝SWのネットワーク優先の対象
+  var SCENARIO_FILES = ['scenario/era1.json', 'scenario/era2.json', 'scenario/era3.json', 'scenario/era4.json']; // 時代ごとのシナリオ（連載で増える）
 
   var scenario = null;   // 現在の時代のシナリオ
   var scenarios = {};    // era -> シナリオ（読み込めたものだけ）
