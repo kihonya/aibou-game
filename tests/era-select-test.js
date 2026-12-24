@@ -250,7 +250,7 @@ function modalBlock(id) {
   check('index.html のシートは固定ヘッダー方式（flex＋本文スクロール）の CSS になっている',
     htmlSrc.includes('.sheet-head') && htmlSrc.includes('.sheet-body{overflow-y:auto'));
 }
-check('sw.js の CACHE_VERSION は aibou-v51', swSrc.includes("CACHE_VERSION = 'aibou-v51'"));
+check('sw.js の CACHE_VERSION は aibou-v52', swSrc.includes("CACHE_VERSION = 'aibou-v52'"));
 
 console.log('\n結果: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
